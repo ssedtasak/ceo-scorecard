@@ -16,8 +16,15 @@ CEOdashboard/
 │   └── wrangler.toml         # Worker config + KV bindings
 ├── tools/
 │   └── seed-kv.sh            # Seed config + users to KV
-├── spec.md                   # Full PRD (source of truth)
-└── CLAUDE.md                 # WAT framework instructions
+├── workflows/               # Markdown SOPs (WAT framework)
+├── .tmp/                    # Temporary files (regenerated as needed)
+├── .claude/                 # Droid definitions
+├── spec.md                  # Full PRD (source of truth)
+├── CLAUDE.md                # WAT framework instructions
+├── AGENTS.md                # This file
+├── .env.example             # Environment template
+├── .gitignore
+└── .git/                    # Git repository
 ```
 
 ## Development Commands
@@ -129,17 +136,6 @@ curl -X POST http://localhost:8788/api/auth/login \
 ## Tools & Workflows (WAT Framework)
 
 This project uses the **WAT architecture** (Workflows, Agents, Tools) for maintainable task automation.
-
-### Directory Layout
-
-```
-CEOdashboard/
-├── .tmp/            # Temporary files (scraped data, intermediates). Regenerated as needed.
-├── tools/           # Python scripts for deterministic execution
-├── workflows/       # Markdown SOPs defining what to do and how
-├── .env             # API keys and secrets (gitignored)
-└── .env.example     # Template for environment variables
-```
 
 ### How It Works
 
