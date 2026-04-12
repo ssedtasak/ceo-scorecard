@@ -71,6 +71,22 @@ export default {
         return corsResponse(env, await handleGetConfig(env));
       }
 
+      // PUT /api/config/metrics - Update/add/delete metrics (Lead only)
+      if (path === '/api/config/metrics' && request.method === 'PUT') {
+        return corsResponse(env, await handleUpdateMetrics(request, env));
+      }
+
+      // DELETE /api/config/metrics/:id - Delete metric (Lead only)
+      const deleteMetricMatch = path.match(/^\/api\/config\/metrics\/([a-z-]+)$/);
+      if (deleteMetricMatch && request.method === 'DELETE') {
+        return corsResponse(env, await handleDeleteMetric(request, env, deleteMetricMatch[1]));
+      }
+
+      // PUT /api/config/sections - Update sections (Lead only)
+      if (path === '/api/config/sections' && request.method === 'PUT') {
+        return corsResponse(env, await handleUpdateSections(request, env));
+      }
+
       // GET /api/data/:month
       const getDataMatch = path.match(/^\/api\/data\/(\d{4}-\d{2})$/);
       if (getDataMatch && request.method === 'GET') {
@@ -183,6 +199,148 @@ async function handleGetConfig(env: Env): Promise<Response> {
   }
 
   return json({ sections, metrics });
+}
+
+// ============================================================
+// Config Management (Lead only)
+// ============================================================
+
+async function handleUpdateMetrics(request: Request, env: Env): Promise<Response> {
+  // Verify JWT
+  const authHeader = request.headers.get('Authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return json({ error: 'Unauthorized' }, 401);
+  }
+  const token = authHeader.slice(7);
+  const payload = await verifyJWT(token, env.JWT_SECRET);
+  if (!payload || payload.role !== 'lead') {
+    return json({ error: 'Team Lead access required' }, 403);
+  }
+
+  // Parse body
+  let body: { action: 'add' | 'update' | 'delete'; metric: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Invalid JSON' }, 400);
+  }
+
+  const { action, metric } = body;
+
+  // Get existing metrics
+  let metrics: unknown[] = [];
+  const raw = await env.SCORECARD_KV.get('config:metrics');
+  if (raw) {
+    try {
+      metrics = JSON.parse(raw);
+    } catch {}
+  }
+
+  if (action === 'add') {
+    // Generate new ID if not provided
+    const newMetric = metric as Record<string, unknown>;
+    if (!newMetric.id) {
+      newMetric.id = `metric-${Date.now()}`;
+    }
+    metrics.push(newMetric);
+  } else if (action === 'update') {
+    const updatedMetric = metric as Record<string, unknown>;
+    const idx = metrics.findIndex((m: unknown) => (m as Record<string, unknown>).id === updatedMetric.id);
+    if (idx >= 0) {
+      metrics[idx] = { ...metrics[idx], ...updatedMetric };
+    } else {
+      return json({ error: 'Metric not found' }, 404);
+    }
+  } else {
+    return json({ error: 'Invalid action' }, 400);
+  }
+
+  await env.SCORECARD_KV.put('config:metrics', JSON.stringify(metrics));
+  return json({ success: true, metrics });
+}
+
+async function handleDeleteMetric(request: Request, env: Env, metricId: string): Promise<Response> {
+  // Verify JWT
+  const authHeader = request.headers.get('Authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return json({ error: 'Unauthorized' }, 401);
+  }
+  const token = authHeader.slice(7);
+  const payload = await verifyJWT(token, env.JWT_SECRET);
+  if (!payload || payload.role !== 'lead') {
+    return json({ error: 'Team Lead access required' }, 403);
+  }
+
+  // Get existing metrics
+  let metrics: unknown[] = [];
+  const raw = await env.SCORECARD_KV.get('config:metrics');
+  if (raw) {
+    try {
+      metrics = JSON.parse(raw);
+    } catch {}
+  }
+
+  const idx = metrics.findIndex((m: unknown) => (m as Record<string, unknown>).id === metricId);
+  if (idx < 0) {
+    return json({ error: 'Metric not found' }, 404);
+  }
+
+  metrics.splice(idx, 1);
+  await env.SCORECARD_KV.put('config:metrics', JSON.stringify(metrics));
+  return json({ success: true, metrics });
+}
+
+async function handleUpdateSections(request: Request, env: Env): Promise<Response> {
+  // Verify JWT
+  const authHeader = request.headers.get('Authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return json({ error: 'Unauthorized' }, 401);
+  }
+  const token = authHeader.slice(7);
+  const payload = await verifyJWT(token, env.JWT_SECRET);
+  if (!payload || payload.role !== 'lead') {
+    return json({ error: 'Team Lead access required' }, 403);
+  }
+
+  // Parse body
+  let body: { action: 'add' | 'update'; section: unknown };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Invalid JSON' }, 400);
+  }
+
+  const { action, section } = body;
+
+  // Get existing sections
+  let sections: unknown[] = [];
+  const raw = await env.SCORECARD_KV.get('config:sections');
+  if (raw) {
+    try {
+      sections = JSON.parse(raw);
+    } catch {}
+  }
+
+  if (action === 'add') {
+    const newSection = section as Record<string, unknown>;
+    if (!newSection.id) {
+      newSection.id = `section-${Date.now()}`;
+    }
+    sections.push(newSection);
+  } else if (action === 'update') {
+    const updatedSection = section as Record<string, unknown>;
+    const idx = sections.findIndex((s: unknown) => (s as Record<string, unknown>).id === updatedSection.id);
+    if (idx >= 0) {
+      sections[idx] = { ...sections[idx], ...updatedSection };
+    } else {
+      return json({ error: 'Section not found' }, 404);
+    }
+  } else {
+    return json({ error: 'Invalid action' }, 400);
+  }
+
+  await env.SCORECARD_KV.put('config:sections', JSON.stringify(sections));
+  return json({ success: true, sections });
 }
 
 async function handleGetData(request: Request, env: Env, month: string): Promise<Response> {
@@ -495,12 +653,12 @@ async function verifyJWT(token: string, secret: string): Promise<JWTPayload | nu
 
     // Verify signature
     const signatureInput = `${headerB64}.${bodyB64}`;
-    const signature = base64URLDecode(sigB64);
+    const signature = base64URLDecodeToBytes(sigB64);
 
     const verified = await crypto.subtle.verify(
       'HMAC',
       key,
-      signature,
+      signature.buffer,
       encoder.encode(signatureInput)
     );
 
@@ -538,9 +696,29 @@ function base64URLEncode(str: string): string {
 }
 
 function base64URLDecode(str: string): string {
+  // Standard base64url decode (no URI component decoding)
   str = str.replace(/-/g, '+').replace(/_/g, '/');
+  // Add padding if needed
   while (str.length % 4) {
     str += '=';
   }
+  // Use atob for the decoding
   return atob(str);
+}
+
+// Decode base64url string to Uint8Array (for Web Crypto API)
+function base64URLDecodeToBytes(str: string): Uint8Array {
+  // Convert base64url to standard base64
+  str = str.replace(/-/g, '+').replace(/_/g, '/');
+  // Add padding
+  while (str.length % 4) {
+    str += '=';
+  }
+  // Decode using atob and convert to Uint8Array
+  const binary = atob(str);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
 }

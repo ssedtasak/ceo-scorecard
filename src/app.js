@@ -219,6 +219,11 @@ function renderControlsBar() {
 
         <!-- Right Actions -->
         <div class="flex items-center gap-3">
+          ${currentUser?.role === 'lead' ? `
+            <button id="config-btn" class="retro-btn bg-[#2563EB] text-white font-bold px-4 py-2">
+              ⚙️ Config
+            </button>
+          ` : ''}
           <button id="save-btn" class="retro-btn bg-[#00C853] text-white font-bold px-6 py-2">
             💾 Save
           </button>
@@ -229,6 +234,15 @@ function renderControlsBar() {
             <button id="export-csv-btn" class="retro-btn bg-[#00C853] text-white font-bold px-4 py-2">
               📊 CSV
             </button>
+            <button id="download-template-btn" class="retro-btn bg-[#EA580C] text-white font-bold px-4 py-2">
+              📥 Template
+            </button>
+            ${currentUser?.role !== 'member' ? `
+              <label class="retro-btn bg-[#7a9900] text-white font-bold px-4 py-2 cursor-pointer">
+                📤 Import CSV
+                <input type="file" id="import-csv-input" accept=".csv" class="hidden">
+              </label>
+            ` : ''}
           ` : ''}
           
           <div class="flex items-center gap-2 ml-4">
@@ -253,6 +267,9 @@ function renderControlsBar() {
   document.getElementById('save-btn').addEventListener('click', saveMonthData);
   document.getElementById('export-json-btn')?.addEventListener('click', exportJSON);
   document.getElementById('export-csv-btn')?.addEventListener('click', exportCSV);
+  document.getElementById('download-template-btn')?.addEventListener('click', downloadTemplate);
+  document.getElementById('config-btn')?.addEventListener('click', openConfigModal);
+  document.getElementById('import-csv-input')?.addEventListener('change', handleCSVImport);
   document.getElementById('logout-btn').addEventListener('click', logout);
 
   updateMonthDisplay();
@@ -1094,6 +1111,367 @@ function init() {
       renderLogin();
     });
   }
+}
+
+// ============================================================
+// Config Management Modal (Team Lead only)
+// ============================================================
+
+function openConfigModal() {
+  const modal = document.createElement('div');
+  modal.id = 'config-modal';
+  modal.className = 'fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4';
+  modal.innerHTML = `
+    <div class="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-hidden border-4 border-[#1A1A2E]">
+      <div class="bg-[#1A1A2E] text-white px-6 py-4 flex items-center justify-between">
+        <h2 class="text-xl font-black">⚙️ Config Management</h2>
+        <button id="close-config-modal" class="text-2xl hover:text-[#FFE600] transition-colors">&times;</button>
+      </div>
+      <div class="p-6 overflow-y-auto max-h-[calc(90vh-80px)]">
+        <div class="mb-6">
+          <h3 class="text-lg font-bold mb-3">📊 Sections</h3>
+          <div id="sections-list" class="space-y-2 mb-4"></div>
+          <button id="add-section-btn" class="retro-btn bg-[#2563EB] text-white px-4 py-2 font-bold">
+            + Add Section
+          </button>
+        </div>
+        <hr class="my-6 border-gray-300">
+        <div>
+          <h3 class="text-lg font-bold mb-3">📋 Metrics</h3>
+          <div id="metrics-list" class="space-y-2 mb-4"></div>
+          <button id="add-metric-btn" class="retro-btn bg-[#2563EB] text-white px-4 py-2 font-bold">
+            + Add Metric
+          </button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(modal);
+  
+  document.getElementById('close-config-modal').addEventListener('click', () => modal.remove());
+  modal.addEventListener('click', (e) => {
+    if (e.target === modal) modal.remove();
+  });
+  
+  loadConfigData();
+}
+
+async function loadConfigData() {
+  try {
+    const data = await fetch(`${API_URL}/api/config`).then(r => r.json());
+    renderSectionsList(data.sections);
+    renderMetricsList(data.metrics, data.sections);
+  } catch (err) {
+    alert('Failed to load config: ' + err.message);
+  }
+}
+
+function renderSectionsList(sections) {
+  const container = document.getElementById('sections-list');
+  if (!container) return;
+  
+  container.innerHTML = sections.map(s => `
+    <div class="flex items-center gap-2 p-3 bg-gray-50 rounded-xl border-2 border-gray-200">
+      <span class="text-2xl">${s.icon || '📊'}</span>
+      <div class="flex-1">
+        <div class="font-bold">${s.name}</div>
+        <div class="text-xs text-gray-500">ID: ${s.id}</div>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="editSection('${s.id}')" class="px-3 py-1 bg-blue-500 text-white rounded-lg text-sm font-bold hover:bg-blue-600">Edit</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderMetricsList(metrics, sections) {
+  const container = document.getElementById('metrics-list');
+  if (!container) return;
+  
+  const sectionMap = {};
+  sections.forEach(s => sectionMap[s.id] = s.name);
+  
+  container.innerHTML = metrics.map(m => `
+    <div class="flex items-center gap-2 p-3 bg-gray-50 rounded-xl border-2 border-gray-200">
+      <div class="flex-1">
+        <div class="font-bold">${m.name}</div>
+        <div class="text-xs text-gray-500">
+          ${sectionMap[m.sectionId] || m.sectionId} | Owner: ${m.owner} | Target: ${m.target}
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button onclick="editMetric('${m.id}')" class="px-3 py-1 bg-blue-500 text-white rounded-lg text-sm font-bold hover:bg-blue-600">Edit</button>
+        <button onclick="deleteMetric('${m.id}')" class="px-3 py-1 bg-red-500 text-white rounded-lg text-sm font-bold hover:bg-red-600">Delete</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+// Global functions for onclick
+window.editSection = function(id) {
+  const section = config.sections.find(s => s.id === id);
+  if (!section) return;
+  
+  const name = prompt('Section name:', section.name);
+  if (!name) return;
+  
+  const icon = prompt('Icon (emoji):', section.icon || '📊');
+  const color = prompt('Header color (hex):', section.headerColor || section.color || '#0066FF');
+  
+  updateSection({ id, name, icon, color, headerColor: color });
+};
+
+window.editMetric = function(id) {
+  const metric = config.metrics.find(m => m.id === id);
+  if (!metric) return;
+  
+  const name = prompt('Metric name:', metric.name);
+  if (!name) return;
+  
+  const subtitle = prompt('Subtitle:', metric.subtitle || '');
+  const target = prompt('Target:', metric.target || '');
+  const owner = prompt('Owner:', metric.owner || '');
+  
+  updateMetric({ 
+    id, 
+    name, 
+    subtitle, 
+    target, 
+    owner,
+    sectionId: metric.sectionId,
+    order: metric.order || 99
+  });
+};
+
+window.deleteMetric = function(id) {
+  if (!confirm('Delete this metric? This cannot be undone.')) return;
+  
+  fetch(`${API_URL}/api/config/metrics/${id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` }
+  }).then(r => r.json()).then(data => {
+    if (data.success) {
+      loadConfigData();
+      // Reload config in main app
+      fetchConfig();
+    } else {
+      alert('Error: ' + (data.error || 'Unknown error'));
+    }
+  }).catch(err => alert('Error: ' + err.message));
+};
+
+async function updateSection(section) {
+  try {
+    const res = await fetch(`${API_URL}/api/config/sections`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ action: 'update', section })
+    });
+    const data = await res.json();
+    if (data.success) {
+      loadConfigData();
+      fetchConfig();
+    } else {
+      alert('Error: ' + (data.error || 'Unknown error'));
+    }
+  } catch (err) {
+    alert('Error: ' + err.message);
+  }
+}
+
+async function updateMetric(metric) {
+  try {
+    const res = await fetch(`${API_URL}/api/config/metrics`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`
+      },
+      body: JSON.stringify({ action: 'update', metric })
+    });
+    const data = await res.json();
+    if (data.success) {
+      loadConfigData();
+      fetchConfig();
+    } else {
+      alert('Error: ' + (data.error || 'Unknown error'));
+    }
+  } catch (err) {
+    alert('Error: ' + err.message);
+  }
+}
+
+// ============================================================
+// CSV Template Download
+// ============================================================
+
+function downloadTemplate() {
+  if (!config || !config.metrics) {
+    alert('Config not loaded yet');
+    return;
+  }
+  
+  // Filter metrics based on user role
+  let userMetrics = config.metrics;
+  if (currentUser?.role === 'member') {
+    // Members only see their own metrics
+    userMetrics = config.metrics.filter(m => m.owner === currentUser.name);
+  }
+  
+  // Build CSV header
+  const headers = ['metric_id', 'metric_name', 'section', 'owner', 'target', 'w1', 'w2', 'w3', 'w4', 'rem', 'status', 'notes'];
+  
+  // Build rows
+  const rows = userMetrics.map(m => {
+    const section = config.sections.find(s => s.id === m.sectionId);
+    return [
+      m.id,
+      m.name,
+      section?.name || m.sectionId,
+      m.owner,
+      m.target || '',
+      '', // w1 - empty for user to fill
+      '',
+      '',
+      '',
+      '',
+      '', // status - empty
+      ''  // notes - empty
+    ];
+  });
+  
+  // Create CSV content
+  const csvContent = [
+    headers.join(','),
+    ...rows.map(r => r.map(cell => `"${cell}"`).join(','))
+  ].join('\n');
+  
+  // Download
+  const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `ceo-scorecard-${currentMonth}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+// ============================================================
+// CSV Import
+// ============================================================
+
+function handleCSVImport(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  
+  const reader = new FileReader();
+  reader.onload = async (e) => {
+    const content = e.target.result;
+    try {
+      const entries = parseCSVToEntries(content);
+      
+      if (Object.keys(entries).length === 0) {
+        alert('No valid entries found in CSV');
+        return;
+      }
+      
+      // Show confirmation with preview
+      const count = Object.keys(entries).length;
+      if (!confirm(`Found ${count} metric entries to update. Continue?`)) return;
+      
+      // Save to current month
+      const res = await fetch(`${API_URL}/api/data/${currentMonth}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({ entries })
+      });
+      
+      const data = await res.json();
+      if (data.success) {
+        alert(`Successfully imported ${count} entries!`);
+        // Reload data
+        await fetchMonthData(currentMonth);
+        renderSections();
+        renderStatusSummary();
+      } else {
+        alert('Error: ' + (data.error || 'Import failed'));
+      }
+    } catch (err) {
+      alert('Error parsing CSV: ' + err.message);
+    }
+  };
+  reader.readAsText(file);
+  
+  // Reset input
+  event.target.value = '';
+}
+
+function parseCSVToEntries(csvContent) {
+  const lines = csvContent.split('\n').filter(l => l.trim());
+  if (lines.length < 2) return {};
+  
+  const headers = parseCSVLine(lines[0]);
+  const headerMap = {};
+  headers.forEach((h, i) => headerMap[h.trim()] = i);
+  
+  const entries = {};
+  
+  for (let i = 1; i < lines.length; i++) {
+    const values = parseCSVLine(lines[i]);
+    if (values.length < 5) continue;
+    
+    const metricId = values[headerMap['metric_id'] || 0]?.trim();
+    if (!metricId) continue;
+    
+    entries[metricId] = {
+      weeklyData: {
+        w1: values[headerMap['w1'] || 5]?.trim() || '',
+        w2: values[headerMap['w2'] || 6]?.trim() || '',
+        w3: values[headerMap['w3'] || 7]?.trim() || '',
+        w4: values[headerMap['w4'] || 8]?.trim() || '',
+        rem: values[headerMap['rem'] || 9]?.trim() || ''
+      },
+      status: values[headerMap['status'] || 10]?.trim() || '',
+      notes: values[headerMap['notes'] || 11]?.trim() || ''
+    };
+  }
+  
+  return entries;
+}
+
+function parseCSVLine(line) {
+  const result = [];
+  let current = '';
+  let inQuotes = false;
+  
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    
+    if (char === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (char === ',' && !inQuotes) {
+      result.push(current);
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  result.push(current);
+  
+  return result;
 }
 
 init();
