@@ -1,7 +1,7 @@
 // CEO Scorecard — app.js
 // All client-side logic: auth, fetch, render, save
 
-const API_URL = 'http://localhost:8788'; // Empty string for dev (relative URLs), Worker on port 8788
+const API_URL = 'https://ceo-scorecard-api.ssedtasak.workers.dev';
 
 // ============================================================
 // State
