@@ -12,24 +12,24 @@ let config = null;        // { sections, metrics }
 let monthData = null;     // { month, entries, targets, lastUpdated }
 let currentMonth = '';    // "2026-04" format
 
+// Role badge colors (hex for reliability - Tailwind class interpolation doesn't work)
+const roleColors = {
+  ceo: { bg: '#9333EA', text: '#FFFFFF' },   // purple-500
+  lead: { bg: '#2563EB', text: '#FFFFFF' },   // blue-500
+  member: { bg: '#16A34A', text: '#FFFFFF' }  // green-500
+};
+const roleLabels = {
+  ceo: 'CEO',
+  lead: 'Team Lead',
+  member: 'Member'
+};
+
 // ============================================================
 // Auth
 // ============================================================
 
 function renderLogin() {
   const loginScreen = document.getElementById('login-screen');
-  
-  // Role badge colors
-  const roleColors = {
-    ceo: 'bg-purple-500',
-    lead: 'bg-blue-500',
-    member: 'bg-green-500'
-  };
-  const roleLabels = {
-    ceo: 'CEO',
-    lead: 'Team Lead',
-    member: 'Member'
-  };
 
   // Build options from config users or use defaults
   const users = config?.users || [
@@ -58,7 +58,7 @@ function renderLogin() {
       </div>
 
       <div id="role-display" class="hidden mb-6 p-4 rounded-xl text-center">
-        <span class="inline-block px-4 py-2 rounded-full text-white font-bold text-sm ${roleColors[users[0]?.role] || 'bg-gray-400'}">
+        <span id="role-badge-static" class="inline-block px-4 py-2 rounded-full text-white font-bold text-sm">
           ${roleLabels[users[0]?.role] || 'Member'}
         </span>
       </div>
@@ -80,7 +80,9 @@ function renderLogin() {
     const selectedUser = users.find(u => u.id === select.value);
     if (selectedUser) {
       roleDisplay.classList.remove('hidden');
-      roleBadge.className = `inline-block px-4 py-2 rounded-full text-white font-bold text-sm ${roleColors[selectedUser.role] || 'bg-gray-400'}`;
+      const colors = roleColors[selectedUser.role] || { bg: '#9CA3AF', text: '#FFFFFF' };
+      roleBadge.style.backgroundColor = colors.bg;
+      roleBadge.style.color = colors.text;
       roleBadge.textContent = roleLabels[selectedUser.role] || 'Member';
       btn.disabled = false;
     } else {
@@ -376,13 +378,6 @@ function renderMetricRow(metric) {
     red: '#FF3B3B'
   };
 
-  // Role badge colors
-  const roleColors = {
-    ceo: 'bg-purple-500',
-    lead: 'bg-blue-500',
-    member: 'bg-green-500'
-  };
-
   const row = document.createElement('tr');
   row.className = 'border-b border-gray-200 hover:bg-yellow-50 transition-colors';
   row.id = `metric-row-${metric.id}`;
@@ -476,7 +471,7 @@ function renderMetricRow(metric) {
       </div>
     </td>
     <td class="px-2 py-2">
-      <span class="inline-block px-3 py-1 rounded-full text-white text-xs font-bold bg-${roleColors[getOwnerRole(metric.owner)] || 'bg-gray-400'}">
+      <span class="inline-block px-3 py-1 rounded-full text-white text-xs font-bold metric-owner">
         ${metric.owner || '-'}
       </span>
     </td>
@@ -510,6 +505,17 @@ function renderMetricRow(metric) {
   });
 
   return row;
+
+  // Apply owner badge colors (after row is in DOM)
+  requestAnimationFrame(() => {
+    const ownerSpan = row.querySelector('.metric-owner');
+    if (ownerSpan) {
+      const role = getOwnerRole(metric.owner);
+      const colors = roleColors[role] || { bg: '#9CA3AF', text: '#FFFFFF' };
+      ownerSpan.style.backgroundColor = colors.bg;
+      ownerSpan.style.color = colors.text;
+    }
+  });
 }
 
 function canUserEditMetric(metric) {
