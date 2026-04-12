@@ -1,0 +1,23 @@
+# Wrangler local state
+.wrangler/
+worker/.wrangler/
+
+# Environment variables
+.env
+.env.local
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# Temporary files
+.tmp/
+
+# Claude Code local config
+.claude/
+
+# Wrangler generated (may contain secret values)
+worker/worker-configuration.d.ts
+
+# Node
+node_modules/

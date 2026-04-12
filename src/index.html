@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CEO Scorecard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;900&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="bg-[#FFF9E6] min-h-screen font-['Nunito']">
+
+  <!-- Login Screen -->
+  <div id="login-screen" class="flex items-center justify-center min-h-screen">
+    <!-- Login form will be rendered by app.js -->
+  </div>
+
+  <!-- Dashboard Screen -->
+  <div id="dashboard-screen" class="hidden">
+    <!-- Controls Bar (sticky) -->
+    <div id="controls-bar"></div>
+    <!-- Status Legend -->
+    <div id="status-legend"></div>
+    <!-- Scorecard Sections -->
+    <div id="scorecard-container" class="max-w-[1400px] mx-auto px-4 pb-8"></div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

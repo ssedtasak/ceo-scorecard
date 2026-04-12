@@ -1,0 +1,14 @@
+name = "ceo-scorecard-api"
+main = "src/index.ts"
+compatibility_date = "2026-04-01"
+
+[vars]
+ALLOWED_ORIGIN = "http://localhost:3000"
+
+# JWT_SECRET must be set as a Cloudflare secret — never put it in [vars]:
+#   wrangler secret put JWT_SECRET
+
+[[kv_namespaces]]
+binding = "SCORECARD_KV"
+id = "d413d8f613514d798a6b32932bfce9da"
+preview_id = "b7415c9843b144d8b31731ce9e9e3cf3"

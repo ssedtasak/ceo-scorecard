@@ -1,0 +1,416 @@
+// CEO Scorecard — Cloudflare Worker API
+// Single file: router + auth + data CRUD
+
+export interface Env {
+  SCORECARD_KV: KVNamespace;
+  JWT_SECRET: string;
+  ALLOWED_ORIGIN: string;
+}
+
+// ============================================================
+// Types
+// ============================================================
+
+interface User {
+  id: string;
+  name: string;
+  role: 'ceo' | 'lead' | 'member';
+}
+
+interface JWTPayload {
+  userId: string;
+  role: string;
+  name: string;
+  exp: number;
+}
+
+interface MetricEntry {
+  weeklyData: {
+    w1: string;
+    w2: string;
+    w3: string;
+    w4: string;
+    rem: string;
+  };
+  status: string;
+  notes: string;
+}
+
+interface MonthData {
+  month: string;
+  lastUpdated: string | null;
+  entries: Record<string, MetricEntry>;
+  targets: Record<string, string>;
+}
+
+// ============================================================
+// Router
+// ============================================================
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    // CORS preflight
+    if (request.method === 'OPTIONS') {
+      return corsResponse(env, new Response(null, { status: 204 }));
+    }
+
+    try {
+      // POST /api/auth/login
+      if (path === '/api/auth/login' && request.method === 'POST') {
+        return corsResponse(env, await handleLogin(request, env));
+      }
+
+      // GET /api/config
+      if (path === '/api/config' && request.method === 'GET') {
+        return corsResponse(env, await handleGetConfig(env));
+      }
+
+      // GET /api/data/:month
+      const getDataMatch = path.match(/^\/api\/data\/(\d{4}-\d{2})$/);
+      if (getDataMatch && request.method === 'GET') {
+        return corsResponse(env, await handleGetData(request, env, getDataMatch[1]));
+      }
+
+      // PUT /api/data/:month
+      const putDataMatch = path.match(/^\/api\/data\/(\d{4}-\d{2})$/);
+      if (putDataMatch && request.method === 'PUT') {
+        return corsResponse(env, await handlePutData(request, env, putDataMatch[1]));
+      }
+
+      return corsResponse(env, json({ error: 'Not found' }, 404));
+    } catch (err) {
+      return corsResponse(env, json({ error: 'Internal server error' }, 500));
+    }
+  },
+};
+
+// ============================================================
+// Handlers
+// ============================================================
+
+async function handleLogin(request: Request, env: Env): Promise<Response> {
+  let body: { userId?: string };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const { userId } = body;
+  if (!userId) {
+    return json({ error: 'Missing userId' }, 400);
+  }
+
+  // Read users from KV
+  const usersRaw = await env.SCORECARD_KV.get('users');
+  if (!usersRaw) {
+    return json({ error: 'Users not found' }, 500);
+  }
+
+  let users: User[];
+  try {
+    users = JSON.parse(usersRaw);
+  } catch {
+    return json({ error: 'Invalid users data' }, 500);
+  }
+
+  // Find user by id
+  const user = users.find((u) => u.id === userId);
+  if (!user) {
+    return json({ error: 'User not found' }, 401);
+  }
+
+  // Create JWT with 7-day expiry
+  const exp = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
+  const payload: JWTPayload = {
+    userId: user.id,
+    role: user.role,
+    name: user.name,
+    exp,
+  };
+
+  const token = await createJWT(payload, env.JWT_SECRET);
+
+  return json({
+    token,
+    user: {
+      id: user.id,
+      name: user.name,
+      role: user.role,
+    },
+  });
+}
+
+async function handleGetConfig(env: Env): Promise<Response> {
+  const [sectionsRaw, metricsRaw] = await Promise.all([
+    env.SCORECARD_KV.get('config:sections'),
+    env.SCORECARD_KV.get('config:metrics'),
+  ]);
+
+  let sections: unknown[] = [];
+  let metrics: unknown[] = [];
+
+  if (sectionsRaw) {
+    try {
+      sections = JSON.parse(sectionsRaw);
+    } catch {
+      sections = [];
+    }
+  }
+
+  if (metricsRaw) {
+    try {
+      metrics = JSON.parse(metricsRaw);
+    } catch {
+      metrics = [];
+    }
+  }
+
+  return json({ sections, metrics });
+}
+
+async function handleGetData(request: Request, env: Env, month: string): Promise<Response> {
+  // Verify JWT from Authorization header
+  const authHeader = request.headers.get('Authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return json({ error: 'Missing or invalid Authorization header' }, 401);
+  }
+
+  const token = authHeader.slice(7);
+  const payload = await verifyJWT(token, env.JWT_SECRET);
+  if (!payload) {
+    return json({ error: 'Invalid or expired token' }, 401);
+  }
+
+  // Read data for the specified month
+  const key = `data:${month}`;
+  const dataRaw = await env.SCORECARD_KV.get(key);
+
+  if (dataRaw) {
+    try {
+      const data = JSON.parse(dataRaw) as MonthData;
+      return json(data);
+    } catch {
+      return json({ error: 'Invalid data format' }, 500);
+    }
+  }
+
+  // Return empty structure if no data exists
+  return json({
+    month,
+    entries: {},
+    targets: {},
+    lastUpdated: null,
+  });
+}
+
+async function handlePutData(request: Request, env: Env, month: string): Promise<Response> {
+  // Verify JWT from Authorization header
+  const authHeader = request.headers.get('Authorization');
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return json({ error: 'Missing or invalid Authorization header' }, 401);
+  }
+
+  const token = authHeader.slice(7);
+  const payload = await verifyJWT(token, env.JWT_SECRET);
+  if (!payload) {
+    return json({ error: 'Invalid or expired token' }, 401);
+  }
+
+  const { userId, role } = payload;
+
+  // CEO role is read-only — reject writes
+  if (role === 'ceo') {
+    return json({ error: 'CEO is read-only' }, 403);
+  }
+
+  // Parse request body
+  let body: { entries?: Record<string, MetricEntry>; targets?: Record<string, string> };
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: 'Invalid JSON body' }, 400);
+  }
+
+  const { entries = {}, targets = {} } = body;
+
+  // Get existing data for the month
+  const key = `data:${month}`;
+  let existingData: MonthData = {
+    month,
+    lastUpdated: null,
+    entries: {},
+    targets: {},
+  };
+
+  const existingRaw = await env.SCORECARD_KV.get(key);
+  if (existingRaw) {
+    try {
+      existingData = JSON.parse(existingRaw);
+    } catch {
+      // Keep empty structure if parse fails
+    }
+  }
+
+  const now = new Date().toISOString();
+  const updatedEntries = { ...existingData.entries };
+  const updatedTargets = { ...existingData.targets };
+
+  if (role === 'lead') {
+    // Lead can save everything (entries + targets)
+    Object.assign(updatedEntries, entries);
+    Object.assign(updatedTargets, targets);
+  } else {
+    // Member: only save entries where metric owner matches their userId
+    // First, get metrics config to know which owner corresponds to which metric
+    const metricsRaw = await env.SCORECARD_KV.get('config:metrics');
+    if (metricsRaw) {
+      try {
+        const metrics = JSON.parse(metricsRaw) as Array<{ id: string; owner: string }>;
+        // Map owner name to userId
+        const ownerToUserId: Record<string, string> = {};
+        const usersRaw = await env.SCORECARD_KV.get('users');
+        if (usersRaw) {
+          const users = JSON.parse(usersRaw) as User[];
+          for (const u of users) {
+            ownerToUserId[u.name] = u.id;
+          }
+        }
+
+        for (const metric of metrics) {
+          const ownerUserId = ownerToUserId[metric.owner];
+          if (ownerUserId === userId && entries[metric.id]) {
+            // Only allow saving entries (not targets) for owned metrics
+            updatedEntries[metric.id] = entries[metric.id];
+          }
+        }
+      } catch {
+        // If metrics parsing fails, don't update anything
+      }
+    }
+  }
+
+  // Write updated data to KV
+  const newData: MonthData = {
+    month,
+    lastUpdated: now,
+    entries: updatedEntries,
+    targets: updatedTargets,
+  };
+
+  await env.SCORECARD_KV.put(key, JSON.stringify(newData));
+
+  return json({ success: true, lastUpdated: now });
+}
+
+// ============================================================
+// JWT Helpers
+// ============================================================
+
+async function createJWT(payload: JWTPayload, secret: string): Promise<string> {
+  const encoder = new TextEncoder();
+
+  // Import the HMAC key
+  const key = await crypto.subtle.importKey(
+    'raw',
+    encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+
+  // Create header and body
+  const header = base64URLEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const body = base64URLEncode(JSON.stringify(payload));
+  const signatureInput = `${header}.${body}`;
+
+  // Sign the data
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(signatureInput));
+  const signatureBase64 = base64URLEncode(String.fromCharCode(...new Uint8Array(signature)));
+
+  return `${signatureInput}.${signatureBase64}`;
+}
+
+async function verifyJWT(token: string, secret: string): Promise<JWTPayload | null> {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+
+    const [headerB64, bodyB64, sigB64] = parts;
+    const encoder = new TextEncoder();
+
+    // Decode payload first to check expiry
+    let payload: JWTPayload;
+    try {
+      payload = JSON.parse(base64URLDecode(bodyB64));
+    } catch {
+      return null;
+    }
+
+    // Check expiry
+    const now = Math.floor(Date.now() / 1000);
+    if (payload.exp < now) return null;
+
+    // Import the secret key for verification
+    const key = await crypto.subtle.importKey(
+      'raw',
+      encoder.encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['verify']
+    );
+
+    // Verify signature
+    const signatureInput = `${headerB64}.${bodyB64}`;
+    const signature = base64URLDecode(sigB64);
+
+    const verified = await crypto.subtle.verify(
+      'HMAC',
+      key,
+      signature,
+      encoder.encode(signatureInput)
+    );
+
+    if (!verified) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+// ============================================================
+// Helpers
+// ============================================================
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function corsResponse(env: Env, response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set('Access-Control-Allow-Origin', env.ALLOWED_ORIGIN || '*');
+  headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
+  headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  return new Response(response.body, { status: response.status, headers });
+}
+
+function base64URLEncode(str: string): string {
+  return btoa(str)
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/, '');
+}
+
+function base64URLDecode(str: string): string {
+  str = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (str.length % 4) {
+    str += '=';
+  }
+  return atob(str);
+}

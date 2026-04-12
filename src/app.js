@@ -1,0 +1,765 @@
+// CEO Scorecard — app.js
+// All client-side logic: auth, fetch, render, save
+
+const API_URL = 'http://localhost:8788'; // Empty string for dev (relative URLs), Worker on port 8788
+
+// ============================================================
+// State
+// ============================================================
+let currentUser = null;   // { id, name, role }
+let token = null;         // JWT string
+let config = null;        // { sections, metrics }
+let monthData = null;     // { month, entries, targets, lastUpdated }
+let currentMonth = '';    // "2026-04" format
+
+// ============================================================
+// Auth
+// ============================================================
+
+function renderLogin() {
+  const loginScreen = document.getElementById('login-screen');
+  
+  // Role badge colors
+  const roleColors = {
+    ceo: 'bg-purple-500',
+    lead: 'bg-blue-500',
+    member: 'bg-green-500'
+  };
+  const roleLabels = {
+    ceo: 'CEO',
+    lead: 'Team Lead',
+    member: 'Member'
+  };
+
+  // Build options from config users or use defaults
+  const users = config?.users || [
+    { id: 'ceo', name: 'CEO (Arm)', role: 'ceo' },
+    { id: 'lead-cos', name: 'CoS', role: 'lead' },
+    { id: 'bungkee', name: 'Bungkee', role: 'member' },
+    { id: 'ning', name: 'Ning', role: 'member' },
+    { id: 'bamm', name: 'Bamm', role: 'member' }
+  ];
+
+  const optionsHTML = users.map(u => 
+    `<option value="${u.id}">${u.name}</option>`
+  ).join('');
+
+  loginScreen.innerHTML = `
+    <div class="retro-card bg-white p-8 max-w-md w-full mx-4">
+      <h1 class="text-3xl font-black text-center mb-2 text-[#1A1A2E]">CEO Scorecard</h1>
+      <p class="text-center text-gray-600 mb-8">Weekly KPI Tracking</p>
+      
+      <div class="mb-6">
+        <label class="block text-sm font-bold mb-2 text-[#1A1A2E]">Select Your Name</label>
+        <select id="user-select" class="w-full p-3 border-3 border-[#1A1A2E] rounded-xl text-lg font-semibold">
+          <option value="">-- Choose --</option>
+          ${optionsHTML}
+        </select>
+      </div>
+
+      <div id="role-display" class="hidden mb-6 p-4 rounded-xl text-center">
+        <span class="inline-block px-4 py-2 rounded-full text-white font-bold text-sm ${roleColors[users[0]?.role] || 'bg-gray-400'}">
+          ${roleLabels[users[0]?.role] || 'Member'}
+        </span>
+      </div>
+
+      <button id="login-btn" class="retro-btn w-full bg-[#0066FF] text-white font-bold py-4 px-6 text-lg" disabled>
+        Login
+      </button>
+
+      <p id="login-error" class="hidden text-red-500 text-center mt-4 font-semibold"></p>
+    </div>
+  `;
+
+  const select = document.getElementById('user-select');
+  const btn = document.getElementById('login-btn');
+  const roleDisplay = document.getElementById('role-display');
+  const roleBadge = roleDisplay.querySelector('span');
+
+  select.addEventListener('change', () => {
+    const selectedUser = users.find(u => u.id === select.value);
+    if (selectedUser) {
+      roleDisplay.classList.remove('hidden');
+      roleBadge.className = `inline-block px-4 py-2 rounded-full text-white font-bold text-sm ${roleColors[selectedUser.role] || 'bg-gray-400'}`;
+      roleBadge.textContent = roleLabels[selectedUser.role] || 'Member';
+      btn.disabled = false;
+    } else {
+      roleDisplay.classList.add('hidden');
+      btn.disabled = true;
+    }
+  });
+
+  btn.addEventListener('click', () => login(select.value));
+}
+
+async function login(userId) {
+  const errorEl = document.getElementById('login-error');
+  errorEl.classList.add('hidden');
+
+  try {
+    const res = await fetch(`${API_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId })
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || 'Login failed');
+    }
+
+    const data = await res.json();
+    token = data.token;
+    currentUser = data.user;
+    localStorage.setItem('ceo_token', token);
+    localStorage.setItem('ceo_user', JSON.stringify(currentUser));
+
+    showDashboard();
+  } catch (err) {
+    errorEl.textContent = err.message;
+    errorEl.classList.remove('hidden');
+  }
+}
+
+function logout() {
+  token = null;
+  currentUser = null;
+  localStorage.removeItem('ceo_token');
+  localStorage.removeItem('ceo_user');
+  monthData = null;
+  currentMonth = '';
+  
+  document.getElementById('dashboard-screen').classList.add('hidden');
+  document.getElementById('login-screen').classList.remove('hidden');
+  renderLogin();
+}
+
+// ============================================================
+// Dashboard
+// ============================================================
+
+function showDashboard() {
+  document.getElementById('login-screen').classList.add('hidden');
+  document.getElementById('dashboard-screen').classList.remove('hidden');
+  
+  // Initialize current month
+  const now = new Date();
+  currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  
+  renderDashboard();
+}
+
+async function renderDashboard() {
+  renderControlsBar();
+  renderLegend();
+  await fetchConfig();
+  await fetchMonthData(currentMonth);
+  renderSections();
+}
+
+function renderControlsBar() {
+  const controlsBar = document.getElementById('controls-bar');
+  
+  controlsBar.innerHTML = `
+    <div class="sticky top-0 z-40 bg-[#FFF9E6] border-b-3 border-[#1A1A2E] px-4 py-3">
+      <div class="max-w-[1400px] mx-auto flex items-center justify-between flex-wrap gap-3">
+        <!-- Month Navigation -->
+        <div class="flex items-center gap-2">
+          <button id="prev-month" class="retro-btn bg-white px-4 py-2 font-bold text-xl">◀</button>
+          <span id="current-month-display" class="font-black text-xl px-4 py-2 bg-[#1A1A2E] text-white rounded-xl min-w-[140px] text-center"></span>
+          <button id="next-month" class="retro-btn bg-white px-4 py-2 font-bold text-xl">▶</button>
+        </div>
+
+        <!-- Center Info -->
+        <div class="flex items-center gap-4">
+          <span class="bg-[#FFE600] text-[#1A1A2E] px-4 py-2 rounded-full font-bold text-sm">
+            Manual · Every Monday
+          </span>
+          <span id="last-updated" class="text-gray-600 text-sm font-semibold"></span>
+        </div>
+
+        <!-- Right Actions -->
+        <div class="flex items-center gap-3">
+          <button id="save-btn" class="retro-btn bg-[#00C853] text-white font-bold px-6 py-2">
+            💾 Save
+          </button>
+          ${currentUser?.role !== 'member' ? `
+            <button id="export-btn" class="retro-btn bg-[#7B5FFF] text-white font-bold px-6 py-2">
+              📥 Export JSON
+            </button>
+          ` : ''}
+          
+          <div class="flex items-center gap-2 ml-4">
+            <span class="bg-[#1A1A2E] text-white px-4 py-2 rounded-full font-bold text-sm">
+              ${currentUser?.name || 'Guest'}
+            </span>
+            <span class="text-xs px-2 py-1 rounded-full bg-blue-500 text-white font-bold">
+              ${currentUser?.role === 'ceo' ? 'CEO' : currentUser?.role === 'lead' ? 'Lead' : 'Member'}
+            </span>
+            <button id="logout-btn" class="retro-btn bg-gray-200 px-4 py-2 text-sm font-bold">
+              Logout
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Event listeners
+  document.getElementById('prev-month').addEventListener('click', () => navigateMonth(-1));
+  document.getElementById('next-month').addEventListener('click', () => navigateMonth(1));
+  document.getElementById('save-btn').addEventListener('click', saveMonthData);
+  document.getElementById('export-btn')?.addEventListener('click', exportJSON);
+  document.getElementById('logout-btn').addEventListener('click', logout);
+
+  updateMonthDisplay();
+}
+
+function renderLegend() {
+  const legend = document.getElementById('status-legend');
+  
+  const statuses = [
+    { key: 'green', label: 'On Track', color: '#00C853' },
+    { key: 'lgreen', label: 'Slightly Behind', color: '#C8FF00' },
+    { key: 'yellow', label: 'Behind + Plan', color: '#FFE600' },
+    { key: 'lred', label: 'Behind, No Plan', color: '#FF6B6B' },
+    { key: 'red', label: 'Missed Target', color: '#FF3B3B' }
+  ];
+
+  legend.innerHTML = `
+    <div class="max-w-[1400px] mx-auto px-4 py-2 flex items-center gap-6 flex-wrap">
+      <span class="text-sm font-bold text-gray-600">Status Legend:</span>
+      ${statuses.map(s => `
+        <div class="flex items-center gap-2">
+          <span class="w-5 h-5 rounded border-2 border-[#1A1A2E]" style="background-color: ${s.color}"></span>
+          <span class="text-xs font-semibold">${s.label}</span>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
+function renderSections() {
+  const container = document.getElementById('scorecard-container');
+  container.innerHTML = '';
+
+  if (!config || !config.sections) {
+    container.innerHTML = '<p class="text-center text-red-500 font-bold p-8">No configuration loaded</p>';
+    return;
+  }
+
+  config.sections.forEach(section => {
+    const sectionEl = document.createElement('div');
+    sectionEl.className = 'retro-card bg-white mb-6 overflow-hidden';
+    sectionEl.innerHTML = `
+      <div class="px-6 py-4 text-white" style="background-color: ${section.headerColor || section.color}">
+        <h2 class="text-xl font-black flex items-center gap-3">
+          <span class="text-2xl">${section.icon || '📊'}</span>
+          ${section.name}
+        </h2>
+      </div>
+      <div class="p-4 overflow-x-auto">
+        <table class="w-full min-w-[1200px]">
+          <thead>
+            <tr class="text-left text-sm text-gray-600 border-b-2 border-gray-300">
+              <th class="pb-3 pr-4 min-w-[200px]">Metric</th>
+              <th class="pb-3 px-2 text-center">[1-7]</th>
+              <th class="pb-3 px-2 text-center">[8-14]</th>
+              <th class="pb-3 px-2 text-center">[15-21]</th>
+              <th class="pb-3 px-2 text-center">[22-28]</th>
+              <th class="pb-3 px-2 text-center">[29-31]</th>
+              <th class="pb-3 px-2 text-center font-bold">Actual</th>
+              <th class="pb-3 px-2 text-center min-w-[100px]">Target</th>
+              <th class="pb-3 px-2 text-center min-w-[100px]">Status</th>
+              <th class="pb-3 px-2 min-w-[80px]">Owner</th>
+              <th class="pb-3 pl-2 min-w-[200px]">Notes</th>
+            </tr>
+          </thead>
+          <tbody id="section-${section.id}-metrics">
+          </tbody>
+        </table>
+      </div>
+    `;
+    container.appendChild(sectionEl);
+
+    // Render metrics for this section
+    const metrics = config.metrics.filter(m => m.sectionId === section.id).sort((a, b) => a.order - b.order);
+    const tbody = document.getElementById(`section-${section.id}-metrics`);
+    
+    metrics.forEach(metric => {
+      const row = renderMetricRow(metric);
+      tbody.appendChild(row);
+    });
+  });
+}
+
+function renderMetricRow(metric) {
+  const entry = monthData?.entries?.[metric.id] || {};
+  const weeklyData = entry.weeklyData || { w1: '', w2: '', w3: '', w4: '', rem: '' };
+  const target = monthData?.targets?.[metric.id] || metric.target || '';
+  const status = entry.status || '';
+  const notes = entry.notes || '';
+
+  const canEdit = canUserEditMetric(metric);
+  const readonly = canEdit ? '' : 'readonly bg-gray-100';
+  const disabledAttr = canEdit ? '' : 'disabled';
+
+  // Calculate actual
+  const actual = calculateActual(weeklyData);
+
+  // Status colors
+  const statusColors = {
+    green: '#00C853',
+    lgreen: '#C8FF00',
+    yellow: '#FFE600',
+    lred: '#FF6B6B',
+    red: '#FF3B3B'
+  };
+
+  // Role badge colors
+  const roleColors = {
+    ceo: 'bg-purple-500',
+    lead: 'bg-blue-500',
+    member: 'bg-green-500'
+  };
+
+  const row = document.createElement('tr');
+  row.className = 'border-b border-gray-200 hover:bg-yellow-50 transition-colors';
+  row.id = `metric-row-${metric.id}`;
+
+  row.innerHTML = `
+    <td class="py-3 pr-4">
+      <div class="font-bold text-[#1A1A2E]">${metric.name}</div>
+      <div class="text-xs text-gray-500">${metric.subtitle || ''}</div>
+    </td>
+    <td class="px-2 py-2">
+      <input type="text" 
+             id="w1-${metric.id}" 
+             value="${weeklyData.w1}" 
+             ${disabledAttr}
+             class="w-full num text-center p-2 border-2 border-gray-300 rounded-lg ${readonly}"
+             placeholder="-">
+    </td>
+    <td class="px-2 py-2">
+      <input type="text" 
+             id="w2-${metric.id}" 
+             value="${weeklyData.w2}" 
+             ${disabledAttr}
+             class="w-full num text-center p-2 border-2 border-gray-300 rounded-lg ${readonly}"
+             placeholder="-">
+    </td>
+    <td class="px-2 py-2">
+      <input type="text" 
+             id="w3-${metric.id}" 
+             value="${weeklyData.w3}" 
+             ${disabledAttr}
+             class="w-full num text-center p-2 border-2 border-gray-300 rounded-lg ${readonly}"
+             placeholder="-">
+    </td>
+    <td class="px-2 py-2">
+      <input type="text" 
+             id="w4-${metric.id}" 
+             value="${weeklyData.w4}" 
+             ${disabledAttr}
+             class="w-full num text-center p-2 border-2 border-gray-300 rounded-lg ${readonly}"
+             placeholder="-">
+    </td>
+    <td class="px-2 py-2">
+      <input type="text" 
+             id="rem-${metric.id}" 
+             value="${weeklyData.rem}" 
+             ${disabledAttr}
+             class="w-full num text-center p-2 border-2 border-gray-300 rounded-lg ${readonly}"
+             placeholder="-">
+    </td>
+    <td class="px-2 py-2 text-center">
+      <span id="actual-${metric.id}" class="num font-bold text-lg">${actual}</span>
+    </td>
+    <td class="px-2 py-2">
+      ${canUserEditTarget() ? `
+        <input type="text" 
+               id="target-${metric.id}" 
+               value="${target}" 
+               class="w-full num text-center p-2 border-2 border-gray-300 rounded-lg"
+               placeholder="Target">
+      ` : `
+        <span class="num text-center block">${target}</span>
+      `}
+    </td>
+    <td class="px-2 py-2">
+      <select id="status-${metric.id}" ${disabledAttr} class="w-full p-2 border-2 border-gray-300 rounded-lg font-bold">
+        <option value="">--</option>
+        <option value="green" ${status === 'green' ? 'selected' : ''} style="color: #00C853">✓ On Track</option>
+        <option value="lgreen" ${status === 'lgreen' ? 'selected' : ''} style="color: #7a9900">◐ Slightly Behind</option>
+        <option value="yellow" ${status === 'yellow' ? 'selected' : ''} style="color: #ccad00">◑ Behind + Plan</option>
+        <option value="lred" ${status === 'lred' ? 'selected' : ''} style="color: #cc4444">△ Behind, No Plan</option>
+        <option value="red" ${status === 'red' ? 'selected' : ''} style="color: #cc2222">✕ Missed</option>
+      </select>
+    </td>
+    <td class="px-2 py-2">
+      <span class="inline-block px-3 py-1 rounded-full text-white text-xs font-bold bg-${roleColors[getOwnerRole(metric.owner)] || 'bg-gray-400'}">
+        ${metric.owner || '-'}
+      </span>
+    </td>
+    <td class="pl-2 py-2">
+      <textarea id="notes-${metric.id}" 
+                ${disabledAttr}
+                class="w-full p-2 border-2 border-gray-300 rounded-lg text-sm resize-y ${readonly}"
+                rows="2"
+                placeholder="Notes...">${notes}</textarea>
+    </td>
+  `;
+
+  // Add input listeners for auto-calculate
+  ['w1', 'w2', 'w3', 'w4', 'rem'].forEach(w => {
+    const input = row.querySelector(`#${w}-${metric.id}`);
+    if (input) {
+      input.addEventListener('input', () => {
+        const wd = {
+          w1: document.getElementById(`w1-${metric.id}`)?.value || '',
+          w2: document.getElementById(`w2-${metric.id}`)?.value || '',
+          w3: document.getElementById(`w3-${metric.id}`)?.value || '',
+          w4: document.getElementById(`w4-${metric.id}`)?.value || '',
+          rem: document.getElementById(`rem-${metric.id}`)?.value || ''
+        };
+        const actualEl = document.getElementById(`actual-${metric.id}`);
+        if (actualEl) {
+          actualEl.textContent = calculateActual(wd);
+        }
+      });
+    }
+  });
+
+  return row;
+}
+
+function canUserEditMetric(metric) {
+  if (!currentUser) return false;
+  if (currentUser.role === 'ceo') return false; // CEO read-only
+  if (currentUser.role === 'lead') return true;
+  if (currentUser.role === 'member') {
+    return metric.owner === currentUser.name || metric.owner === currentUser.id;
+  }
+  return false;
+}
+
+function canUserEditTarget() {
+  if (!currentUser) return false;
+  return currentUser.role === 'lead';
+}
+
+function getOwnerRole(ownerName) {
+  // Map owner names to roles for badge colors
+  const ownerMap = {
+    'CoS': 'lead',
+    'Bungkee': 'member',
+    'Ning': 'member',
+    'Bamm': 'member',
+    'CEO (Arm)': 'ceo'
+  };
+  return ownerMap[ownerName] || 'member';
+}
+
+// ============================================================
+// Data
+// ============================================================
+
+async function fetchConfig() {
+  try {
+    const res = await fetch(`${API_URL}/api/config`);
+    if (res.ok) {
+      config = await res.json();
+    } else {
+      // Use default config if API fails
+      config = getDefaultConfig();
+    }
+  } catch (err) {
+    console.warn('Failed to fetch config, using defaults:', err);
+    config = getDefaultConfig();
+  }
+}
+
+async function fetchMonthData(month) {
+  try {
+    const res = await fetch(`${API_URL}/api/data/${month}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    });
+    
+    if (res.ok) {
+      monthData = await res.json();
+    } else {
+      monthData = { month, entries: {}, targets: {}, lastUpdated: null };
+    }
+  } catch (err) {
+    console.warn('Failed to fetch month data:', err);
+    monthData = { month, entries: {}, targets: {}, lastUpdated: null };
+  }
+
+  updateLastUpdated();
+  updateMonthDisplay();
+}
+
+async function saveMonthData() {
+  const saveBtn = document.getElementById('save-btn');
+  const originalText = saveBtn.innerHTML;
+  saveBtn.innerHTML = '⏳ Saving...';
+  saveBtn.disabled = true;
+
+  // Collect all entries
+  const entries = {};
+  const targets = {};
+
+  // Validate Yellow status
+  let hasValidationError = false;
+
+  config.metrics.forEach(metric => {
+    const w1 = document.getElementById(`w1-${metric.id}`)?.value || '';
+    const w2 = document.getElementById(`w2-${metric.id}`)?.value || '';
+    const w3 = document.getElementById(`w3-${metric.id}`)?.value || '';
+    const w4 = document.getElementById(`w4-${metric.id}`)?.value || '';
+    const rem = document.getElementById(`rem-${metric.id}`)?.value || '';
+    const status = document.getElementById(`status-${metric.id}`)?.value || '';
+    const notes = document.getElementById(`notes-${metric.id}`)?.value || '';
+    const target = document.getElementById(`target-${metric.id}`)?.value || '';
+
+    // Validation: Yellow requires notes
+    if (status === 'yellow' && !notes.trim()) {
+      hasValidationError = true;
+      const row = document.getElementById(`metric-row-${metric.id}`);
+      row?.classList.add('bg-red-100');
+      setTimeout(() => row?.classList.remove('bg-red-100'), 2000);
+    }
+
+    // Build weekly data object
+    const weeklyData = { w1, w2, w3, w4, rem };
+
+    // Only save if there's data
+    if (w1 || w2 || w3 || w4 || rem || status || notes) {
+      entries[metric.id] = { weeklyData, status, notes };
+    }
+
+    // Save targets (Lead only)
+    if (canUserEditTarget() && target) {
+      targets[metric.id] = target;
+    }
+  });
+
+  if (hasValidationError) {
+    alert('⚠️ Yellow status requires Notes! Please add a plan in the Notes field.');
+    saveBtn.innerHTML = originalText;
+    saveBtn.disabled = false;
+    return;
+  }
+
+  try {
+    const res = await fetch(`${API_URL}/api/data/${currentMonth}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'Authorization': `Bearer ${token}`
+      },
+      body: JSON.stringify({ entries, targets })
+    });
+
+    if (res.ok) {
+      monthData = await res.json();
+      updateLastUpdated();
+      saveBtn.innerHTML = '✅ Saved!';
+      setTimeout(() => {
+        saveBtn.innerHTML = originalText;
+      }, 2000);
+    } else {
+      const err = await res.json();
+      alert(`Save failed: ${err.error || 'Unknown error'}`);
+      saveBtn.innerHTML = originalText;
+    }
+  } catch (err) {
+    alert(`Save failed: ${err.message}`);
+    saveBtn.innerHTML = originalText;
+  }
+
+  saveBtn.disabled = false;
+}
+
+function calculateActual(weeklyData) {
+  const values = [weeklyData.w1, weeklyData.w2, weeklyData.w3, weeklyData.w4, weeklyData.rem];
+  let sum = 0;
+  let hasData = false;
+
+  values.forEach(v => {
+    if (v && !isNaN(parseFloat(v))) {
+      sum += parseFloat(v);
+      hasData = true;
+    }
+  });
+
+  if (!hasData) return '-';
+  
+  // Format with 1 decimal if not integer
+  if (sum === Math.floor(sum)) {
+    return sum.toString();
+  }
+  return sum.toFixed(1);
+}
+
+function navigateMonth(delta) {
+  const [year, month] = currentMonth.split('-').map(Number);
+  const newDate = new Date(year, month - 1 + delta, 1);
+  currentMonth = `${newDate.getFullYear()}-${String(newDate.getMonth() + 1).padStart(2, '0')}`;
+  
+  updateMonthDisplay();
+  fetchMonthData(currentMonth).then(() => renderSections());
+}
+
+function updateMonthDisplay() {
+  const display = document.getElementById('current-month-display');
+  if (display) {
+    const [year, month] = currentMonth.split('-');
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    display.textContent = `${monthNames[parseInt(month) - 1]} ${year}`;
+  }
+}
+
+function updateLastUpdated() {
+  const el = document.getElementById('last-updated');
+  if (el && monthData?.lastUpdated) {
+    const date = new Date(monthData.lastUpdated);
+    const formatted = date.toLocaleDateString('en-US', { 
+      month: 'short', 
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    });
+    el.textContent = `Last saved: ${formatted}`;
+  } else if (el) {
+    el.textContent = '';
+  }
+}
+
+// ============================================================
+// Export
+// ============================================================
+
+function exportJSON() {
+  if (!monthData) {
+    alert('No data to export');
+    return;
+  }
+
+  const exportData = {
+    month: currentMonth,
+    exportedAt: new Date().toISOString(),
+    exportedBy: currentUser?.name,
+    sections: config?.sections || [],
+    metrics: config?.metrics || [],
+    entries: monthData.entries || {},
+    targets: monthData.targets || {}
+  };
+
+  const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ceo-scorecard-${currentMonth}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+// ============================================================
+// Default Config
+// ============================================================
+
+function getDefaultConfig() {
+  return {
+    sections: [
+      { id: 'evergreen', name: 'Evergreen Metrics — Financial & Health', icon: '🌿', color: '#0066FF', headerColor: '#0052CC', order: 1 },
+      { id: 'northstar', name: 'North Star Metrics — Monthly Priorities', icon: '⭐', color: '#FF6B35', headerColor: '#E05520', order: 2 },
+      { id: 'marketing', name: 'Marketing — Social & Ads', icon: '📢', color: '#B57BEE', headerColor: '#9A5FD4', order: 3 },
+      { id: 'production', name: 'Production — Content & Video', icon: '🎬', color: '#7FFFCE', headerColor: '#5FDDB0', textColor: '#1A1A2E', order: 4 },
+      { id: 'makibaki', name: 'Maki Baki — Graphic + Menu', icon: '🎨', color: '#FF8FAB', headerColor: '#F07090', order: 5 },
+      { id: 'kol', name: 'KOL & Influencer', icon: '🌟', color: '#7B5FFF', headerColor: '#5A3FD4', order: 6 }
+    ],
+    metrics: [
+      // Evergreen
+      { id: 'ev-adspend', name: 'Total Ad Spend', subtitle: '฿/month', sectionId: 'evergreen', target: '฿395K', owner: 'CoS', order: 1 },
+      { id: 'ev-followers', name: 'Total Followers', subtitle: 'All 3 brands', sectionId: 'evergreen', target: '+850/mo', owner: 'CoS', order: 2 },
+      { id: 'ev-kanori-gap', name: 'KANORI Gap', subtitle: 'Onroll vs KANORI followers', sectionId: 'evergreen', target: 'Gap < 2K', owner: 'CoS', order: 3 },
+      // North Star
+      { id: 'ns-tofu-cpm', name: 'TOFU CPM Avg', subtitle: 'Awareness ads across brands', sectionId: 'northstar', target: '<฿15', owner: 'CoS', order: 4 },
+      { id: 'ns-mofu-eng', name: 'MOFU Engagement Rate', subtitle: 'Avg ER across brands', sectionId: 'northstar', target: '> 5%', owner: 'CoS', order: 5 },
+      { id: 'ns-bofu-conv', name: 'BOFU Conv Rate', subtitle: 'DM/Click → Visit', sectionId: 'northstar', target: '> 3%', owner: 'CoS', order: 6 },
+      // Marketing
+      { id: 'mkt-kinroll-posts', name: 'Kinroll Posts', subtitle: 'Total / month', sectionId: 'marketing', target: '20', owner: 'Bungkee', order: 7 },
+      { id: 'mkt-onroll-posts', name: 'Onroll Posts', subtitle: 'Total / month', sectionId: 'marketing', target: '20', owner: 'Bungkee', order: 8 },
+      { id: 'mkt-kinroll-er', name: 'Kinroll ER', subtitle: '%', sectionId: 'marketing', target: '> 5%', owner: 'Bungkee', order: 9 },
+      { id: 'mkt-onroll-er', name: 'Onroll ER', subtitle: '%', sectionId: 'marketing', target: '> 5%', owner: 'Bungkee', order: 10 },
+      { id: 'mkt-kot-score', name: 'KOT Score', subtitle: 'Quality score', sectionId: 'marketing', target: '> 8', owner: 'Bungkee', order: 11 },
+      { id: 'mkt-error-rate', name: 'Error Rate', subtitle: '% posts with errors', sectionId: 'marketing', target: '< 5%', owner: 'Bungkee', order: 12 },
+      // Production
+      { id: 'prod-kinroll-reels', name: 'Kinroll Reels', subtitle: 'Video edits / month', sectionId: 'production', target: '15–18', owner: 'Ning', order: 13 },
+      { id: 'prod-onroll-reels', name: 'Onroll Reels', subtitle: 'Video edits / month', sectionId: 'production', target: '20', owner: 'Ning', order: 14 },
+      { id: 'prod-avd', name: 'Avg View Duration (AVD)', subtitle: '% watched', sectionId: 'production', target: '> 50%', owner: 'Ning', order: 15 },
+      { id: 'prod-retention', name: 'Retention Rate', subtitle: '% who watched to end', sectionId: 'production', target: '> 40%', owner: 'Ning', order: 16 },
+      { id: 'prod-revisions', name: 'Revision Rounds', subtitle: 'Avg revisions per asset', sectionId: 'production', target: '≤ 2', owner: 'Ning', order: 17 },
+      { id: 'prod-photos', name: 'Photo Sets', subtitle: 'K:15-18 + O:20 / month', sectionId: 'production', target: '35–38', owner: 'Ning', order: 18 },
+      // Maki Baki
+      { id: 'mb-assets', name: 'Maki Baki Assets', subtitle: '4/week target', sectionId: 'makibaki', target: '16', owner: 'Bamm', order: 19 },
+      { id: 'mb-er', name: 'Maki Baki ER', subtitle: '%', sectionId: 'makibaki', target: '> 8%', owner: 'Bamm', order: 20 },
+      { id: 'mb-growth', name: 'Follower Growth', subtitle: 'Net new / month', sectionId: 'makibaki', target: '+300', owner: 'Bamm', order: 21 },
+      { id: 'mb-revisions', name: 'Revision Rounds', subtitle: 'Avg per asset', sectionId: 'makibaki', target: '≤ 1.5', owner: 'Bamm', order: 22 },
+      // KOL
+      { id: 'kol-kinroll', name: 'Kinroll KOL Outreach', subtitle: 'Nano 1K–10K', sectionId: 'kol', target: '20+/mo', owner: 'Bungkee', order: 23 },
+      { id: 'kol-onroll', name: 'Onroll KOL Outreach', subtitle: 'Nano 1K–10K', sectionId: 'kol', target: '15+/mo', owner: 'Bungkee', order: 24 },
+      { id: 'kol-makibaki', name: 'Maki Baki KOL Outreach', subtitle: 'Nano 1K–10K', sectionId: 'kol', target: '10+/mo', owner: 'Bungkee', order: 25 },
+      { id: 'kol-response', name: 'KOL Response Rate', subtitle: '% responded / contacted', sectionId: 'kol', target: '> 30%', owner: 'Bungkee', order: 26 },
+      { id: 'kol-confirm', name: 'KOL Confirmation Rate', subtitle: '% confirmed / responded', sectionId: 'kol', target: '> 40%', owner: 'Bungkee', order: 27 },
+      { id: 'kol-post', name: 'KOL Post Rate', subtitle: '% posted / confirmed', sectionId: 'kol', target: '> 70%', owner: 'Bungkee', order: 28 },
+      { id: 'kol-reach', name: 'Total KOL Reach', subtitle: 'All brands / month', sectionId: 'kol', target: '900K+', owner: 'Bungkee', order: 29 }
+    ],
+    users: [
+      { id: 'ceo', name: 'CEO (Arm)', role: 'ceo' },
+      { id: 'lead-cos', name: 'CoS', role: 'lead' },
+      { id: 'bungkee', name: 'Bungkee', role: 'member' },
+      { id: 'ning', name: 'Ning', role: 'member' },
+      { id: 'bamm', name: 'Bamm', role: 'member' }
+    ]
+  };
+}
+
+// ============================================================
+// Init
+// ============================================================
+
+function init() {
+  // Check for existing JWT in localStorage
+  const storedToken = localStorage.getItem('ceo_token');
+  const storedUser = localStorage.getItem('ceo_user');
+
+  if (storedToken && storedUser) {
+    token = storedToken;
+    currentUser = JSON.parse(storedUser);
+    
+    // Try to validate token by fetching config
+    fetchConfig().then(() => {
+      showDashboard();
+    }).catch(() => {
+      // Token invalid, show login
+      currentUser = null;
+      token = null;
+      localStorage.removeItem('ceo_token');
+      localStorage.removeItem('ceo_user');
+      renderLogin();
+    });
+  } else {
+    // No token, show login
+    fetchConfig().then(() => {
+      renderLogin();
+    }).catch(() => {
+      renderLogin();
+    });
+  }
+}
+
+init();
