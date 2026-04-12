@@ -262,11 +262,11 @@ function renderLegend() {
   const legend = document.getElementById('status-legend');
   
   const statuses = [
-    { key: 'green', label: 'On Track', color: '#00C853' },
-    { key: 'lgreen', label: 'Slightly Behind', color: '#C8FF00' },
-    { key: 'yellow', label: 'Behind + Plan', color: '#FFE600' },
-    { key: 'lred', label: 'Behind, No Plan', color: '#FF6B6B' },
-    { key: 'red', label: 'Missed Target', color: '#FF3B3B' }
+    { key: 'green', label: '🟢 Green', color: '#00C853' },
+    { key: 'lgreen', label: '🟢 Light Green', color: '#7a9900' },
+    { key: 'yellow', label: '🟡 Yellow', color: '#FFE600' },
+    { key: 'lred', label: '🔴 Light Red', color: '#FF6B6B' },
+    { key: 'red', label: '🔴 Red', color: '#FF3B3B' }
   ];
 
   legend.innerHTML = `
@@ -461,12 +461,12 @@ function renderMetricRow(metric) {
       <div class="flex items-center gap-2">
         <span class="w-5 h-5 rounded-full border-2 border-[#1A1A2E] flex-shrink-0" style="background-color: ${statusColors[status] || 'transparent'}"></span>
         <select id="status-${metric.id}" ${disabledAttr} class="flex-1 p-2 border-2 border-gray-300 rounded-lg font-bold">
-          <option value="">--</option>
-          <option value="green" ${status === 'green' ? 'selected' : ''} style="color: #00C853">✓ On Track</option>
-          <option value="lgreen" ${status === 'lgreen' ? 'selected' : ''} style="color: #7a9900">◐ Slightly Behind</option>
-          <option value="yellow" ${status === 'yellow' ? 'selected' : ''} style="color: #ccad00">◑ Behind + Plan</option>
-          <option value="lred" ${status === 'lred' ? 'selected' : ''} style="color: #cc4444">△ Behind, No Plan</option>
-          <option value="red" ${status === 'red' ? 'selected' : ''} style="color: #cc2222">✕ Missed</option>
+          <option value="">-- เลือกสถานะ --</option>
+          <option value="green" ${status === 'green' ? 'selected' : ''} style="background-color: #00C853; color: white">🟢 Green</option>
+          <option value="lgreen" ${status === 'lgreen' ? 'selected' : ''} style="background-color: #7a9900; color: white">🟢 Light Green</option>
+          <option value="yellow" ${status === 'yellow' ? 'selected' : ''} style="background-color: #FFE600; color: black">🟡 Yellow</option>
+          <option value="lred" ${status === 'lred' ? 'selected' : ''} style="background-color: #FF6B6B; color: white">🔴 Light Red</option>
+          <option value="red" ${status === 'red' ? 'selected' : ''} style="background-color: #FF3B3B; color: white">🔴 Red</option>
         </select>
       </div>
     </td>
@@ -634,11 +634,11 @@ function renderStatusSummaryWidget() {
   if (total === 0) return ''; // No data yet
   
   const statuses = [
-    { key: 'green', label: 'On Track', color: '#00C853' },
-    { key: 'lgreen', label: 'Slightly Behind', color: '#C8FF00' },
-    { key: 'yellow', label: 'Behind + Plan', color: '#FFE600' },
-    { key: 'lred', label: 'Behind, No Plan', color: '#FF6B6B' },
-    { key: 'red', label: 'Missed Target', color: '#FF3B3B' }
+    { key: 'green', label: '🟢 Green', color: '#00C853' },
+    { key: 'lgreen', label: '🟢 Light Green', color: '#7a9900' },
+    { key: 'yellow', label: '🟡 Yellow', color: '#FFE600' },
+    { key: 'lred', label: '🔴 Light Red', color: '#FF6B6B' },
+    { key: 'red', label: '🔴 Red', color: '#FF3B3B' }
   ];
   
   return `
