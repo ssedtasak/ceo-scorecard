@@ -320,34 +320,29 @@ function renderSections() {
           <thead>
             <tr class="border-b-2 border-gray-300">
               <th class="pb-3 pr-4 min-w-[200px]">
-                <div class="text-sm font-black text-[#1A1A2E]">📋 Metric</div>
+                <div class="text-sm font-black text-[#1A1A2E]">Metric</div>
               </th>
               <th class="pb-3 px-2 text-center min-w-[80px]">
-                <div class="font-black text-[#00C853]">Wk1</div>
-                <div class="text-xs font-semibold text-gray-500">[1–7]</div>
+                <div class="font-black text-[#1A1A2E]">Wk1</div>
               </th>
               <th class="pb-3 px-2 text-center min-w-[80px]">
-                <div class="font-black text-[#2563EB]">Wk2</div>
-                <div class="text-xs font-semibold text-gray-500">[8–14]</div>
+                <div class="font-black text-[#1A1A2E]">Wk2</div>
               </th>
               <th class="pb-3 px-2 text-center min-w-[80px]">
-                <div class="font-black text-[#8B5CF6]">Wk3</div>
-                <div class="text-xs font-semibold text-gray-500">[15–21]</div>
+                <div class="font-black text-[#1A1A2E]">Wk3</div>
               </th>
               <th class="pb-3 px-2 text-center min-w-[80px]">
-                <div class="font-black text-[#DB2777]">Wk4</div>
-                <div class="text-xs font-semibold text-gray-500">[22–28]</div>
+                <div class="font-black text-[#1A1A2E]">Wk4</div>
               </th>
               <th class="pb-3 px-2 text-center min-w-[80px]">
-                <div class="font-black text-[#7a9900]">Rem</div>
-                <div class="text-xs font-semibold text-gray-500">[29–30]</div>
+                <div class="font-black text-[#1A1A2E]">Rem</div>
               </th>
-              <th class="pb-3 px-2 text-center font-black text-[#1A1A2E] min-w-[80px]">Σ Actual</th>
-              <th class="pb-3 px-2 text-center font-black text-[#1A1A2E] min-w-[60px]">↗ Trend</th>
-              <th class="pb-3 px-2 text-center font-black text-[#1A1A2E] min-w-[100px]">🎯 Target</th>
-              <th class="pb-3 px-2 text-center font-black text-[#1A1A2E] min-w-[100px]">⚡ Status</th>
-              <th class="pb-3 px-2 font-black text-[#1A1A2E] min-w-[80px]">👤 Owner</th>
-              <th class="pb-3 pl-2 font-black text-[#1A1A2E] min-w-[200px]">📝 Notes</th>
+              <th class="pb-3 px-2 text-center font-black text-[#1A1A2E] min-w-[80px]">Actual</th>
+              <th class="pb-3 px-2 text-center font-black text-[#1A1A2E] min-w-[60px]">Trend</th>
+              <th class="pb-3 px-2 text-center font-black text-[#1A1A2E] min-w-[100px]">Target</th>
+              <th class="pb-3 px-2 text-center font-black text-[#1A1A2E] min-w-[100px]">Status</th>
+              <th class="pb-3 px-2 font-black text-[#1A1A2E] min-w-[80px]">Owner</th>
+              <th class="pb-3 pl-2 font-black text-[#1A1A2E] min-w-[200px]">Notes</th>
             </tr>
           </thead>
           <tbody id="section-${section.id}-metrics">
