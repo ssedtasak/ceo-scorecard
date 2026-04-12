@@ -7,7 +7,7 @@
 | Product Name | CEO Scorecard |
 | Version | 1.0 (Lean) |
 | Date | 12 April 2026 |
-| Stakeholders | CEO (Arm), Team Leads, Team Members (Bungkee, Ning, Bamm) |
+| Stakeholders | CEO, Team Leads, Team Members (Bungkee, Ning, Bamm) |
 | Brands | Kinroll (5 สาขา), Maki Baki (1 สาขา), Onroll Nori (2 สาขา) |
 
 ---
@@ -58,7 +58,7 @@ Scorecard ปัจจุบันเป็น **static HTML + localStorage** �
 
 | User ID | Name | Role |
 |---|---|---|
-| ceo | CEO (Arm) | CEO |
+| ceo | CEO | CEO |
 | lead-cos | CoS (Team Lead) | Team Lead |
 | bungkee | Bungkee | Member |
 | ning | Ning | Member |
@@ -301,7 +301,7 @@ User management (เพิ่ม/ลบ) ทำผ่าน `wrangler kv:key put
 **Key: `users`**
 ```json
 [
-  { "id": "ceo", "name": "CEO (Arm)", "role": "ceo" },
+  { "id": "ceo", "name": "CEO", "role": "ceo" },
   { "id": "lead-cos", "name": "CoS", "role": "lead" },
   { "id": "bungkee", "name": "Bungkee", "role": "member" },
   { "id": "ning", "name": "Ning", "role": "member" },
@@ -491,20 +491,25 @@ wrangler pages deploy src --project-name=ceo-scorecard
 | Phase 3 | Deploy + test + fix | ✅ Complete |
 | **Total** | **Lean MVP** | ✅ **3–4 days** |
 
-### Phase 2 Enhancements (v1.1)
+### Phase 2 Enhancements (v1.1) — COMPLETED
 
-| Feature | Description |
-|---|---|
-| Week Headers | Labels moved to top of columns (Wk1 [1–7], Wk2 [8–14], etc.) |
-| Status Colors | Colored badges shown in status column, not just dropdown |
-| Section Headers | Owner name removed (e.g., "Marketing" not "Marketing — Bungkee") |
-| CSV Export | Added alongside JSON export for spreadsheet compatibility |
-| Trend Indicators | Week-over-week arrows (↑↓→) with color coding |
-| Status Summary | Widget showing count of each status level |
-| Historical Navigation | Limited to 6 months back, 2 months forward |
-| Save Protection | Save button disabled for historical months |
-| Webhook Endpoints | `/api/webhook/weekly-summary`, `/api/webhook/monday-reminder` |
-| Config Tools | `tools/manage-config.py`, `tools/import-csv.py` for bulk operations |
+| Feature | Description | Status |
+|---|---|---|
+| Week Headers | Labels moved to top of columns (Wk1, Wk2, etc.) | ✅ Complete |
+| Status Colors | Colored dropdown with emoji options (Green, Yellow, Red) | ✅ Complete |
+| Section Headers | Colorful headers by section icon (🌿 Evergreen=green, ⭐ North Star=gold, etc.) | ✅ Complete |
+| CSV Export | Added alongside JSON export for spreadsheet compatibility | ✅ Complete |
+| Trend Indicators | Week-over-week arrows (↑↓→) with color coding | ✅ Complete |
+| Status Summary | Widget showing count of each status level | ✅ Complete |
+| Historical Navigation | Limited to 6 months back, 2 months forward | ✅ Complete |
+| Save Protection | Save button disabled for historical months | ✅ Complete |
+| Webhook Endpoints | `/api/webhook/weekly-summary`, `/api/webhook/monday-reminder` | ✅ Complete |
+| Config Tools | `tools/manage-config.py`, `tools/import-csv.py` for bulk operations | ✅ Complete |
+| Owner Badge Colors | CEO=Purple, Lead=Blue, Member=Green with black text | ✅ Complete |
+| Status Dropdown | Thai labels with colored backgrounds (-- เลือกสถานะ --) | ✅ Complete |
+| Login UI | Name select dropdown with role badge | ✅ Complete |
+
+**Production URL:** https://ceo-scorecard-v2.pages.dev
 
 ### Phase 3 — AI Read API (Post-MVP)
 
