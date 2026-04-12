@@ -511,6 +511,18 @@ wrangler pages deploy src --project-name=ceo-scorecard
 
 **Production URL:** https://ceo-scorecard-v2.pages.dev
 
+### Phase 4 (v1.2) — Config Management & Bulk CSV
+
+| Feature | Description | Status |
+|---|---|---|
+| Config Modal UI | Team Lead can edit/delete sections and metrics via modal | ✅ Complete |
+| PUT /api/config/metrics | Add/update metrics via API (Team Lead auth) | ✅ Complete |
+| DELETE /api/config/metrics/:id | Delete metric via API (Team Lead auth) | ✅ Complete |
+| PUT /api/config/sections | Add/update sections via API (Team Lead auth) | ✅ Complete |
+| CSV Template Download | Download CSV template filtered by user's metrics | ✅ Complete |
+| CSV Bulk Import | Upload CSV to bulk-update entries via PUT /api/data/:month | ✅ Complete |
+| JWT Signature Fix | Fixed base64 decoding for HMAC-SHA256 signatures | ✅ Complete |
+
 ### Phase 3 — AI Read API (Post-MVP)
 
 | Phase | Deliverable | Duration |
