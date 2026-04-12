@@ -33,7 +33,7 @@ function renderLogin() {
 
   // Build options from config users or use defaults
   const users = config?.users || [
-    { id: 'ceo', name: 'CEO (Arm)', role: 'ceo' },
+    { id: 'ceo', name: 'CEO', role: 'ceo' },
     { id: 'lead-cos', name: 'CoS', role: 'lead' },
     { id: 'bungkee', name: 'Bungkee', role: 'member' },
     { id: 'ning', name: 'Ning', role: 'member' },
@@ -548,7 +548,7 @@ function getOwnerRole(ownerName) {
     'Bungkee': 'member',
     'Ning': 'member',
     'Bamm': 'member',
-    'CEO (Arm)': 'ceo'
+    'CEO': 'ceo'
   };
   return ownerMap[ownerName] || 'member';
 }
@@ -1053,7 +1053,7 @@ function getDefaultConfig() {
       { id: 'kol-reach', name: 'Total KOL Reach', subtitle: 'All brands / month', sectionId: 'kol', target: '900K+', owner: 'Bungkee', order: 29 }
     ],
     users: [
-      { id: 'ceo', name: 'CEO (Arm)', role: 'ceo' },
+      { id: 'ceo', name: 'CEO', role: 'ceo' },
       { id: 'lead-cos', name: 'CoS', role: 'lead' },
       { id: 'bungkee', name: 'Bungkee', role: 'member' },
       { id: 'ning', name: 'Ning', role: 'member' },
