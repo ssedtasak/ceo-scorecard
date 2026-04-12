@@ -484,14 +484,29 @@ wrangler pages deploy src --project-name=ceo-scorecard
 
 ## 12. Timeline
 
-| Phase | Deliverable | Duration |
+| Phase | Deliverable | Status |
 |---|---|---|
-| Phase 1 | Workers API (4 endpoints) + seed script | 1 day |
-| Phase 2 | Frontend HTML (login + dashboard + status + save) | 2 days |
-| Phase 3 | Deploy + test + fix | 0.5 day |
-| **Total** | **Lean MVP** | **3–4 days** |
+| Phase 1 | Workers API (4 endpoints) + seed script | ✅ Complete |
+| Phase 2 | Frontend HTML (login + dashboard + status + save) | ✅ Complete |
+| Phase 3 | Deploy + test + fix | ✅ Complete |
+| **Total** | **Lean MVP** | ✅ **3–4 days** |
 
-### Phase 4 — AI Read API (Post-MVP)
+### Phase 2 Enhancements (v1.1)
+
+| Feature | Description |
+|---|---|
+| Week Headers | Labels moved to top of columns (Wk1 [1–7], Wk2 [8–14], etc.) |
+| Status Colors | Colored badges shown in status column, not just dropdown |
+| Section Headers | Owner name removed (e.g., "Marketing" not "Marketing — Bungkee") |
+| CSV Export | Added alongside JSON export for spreadsheet compatibility |
+| Trend Indicators | Week-over-week arrows (↑↓→) with color coding |
+| Status Summary | Widget showing count of each status level |
+| Historical Navigation | Limited to 6 months back, 2 months forward |
+| Save Protection | Save button disabled for historical months |
+| Webhook Endpoints | `/api/webhook/weekly-summary`, `/api/webhook/monday-reminder` |
+| Config Tools | `tools/manage-config.py`, `tools/import-csv.py` for bulk operations |
+
+### Phase 3 — AI Read API (Post-MVP)
 
 | Phase | Deliverable | Duration |
 |---|---|---|
@@ -542,13 +557,12 @@ Response: {
 
 ---
 
-## 13. Out of Scope (v1.0)
+## 13. Out of Scope (v1.0/v1.1)
 
-- Settings UI panel (manage sections/metrics/users via KV CLI)
+- Settings UI panel (manage sections/metrics/users via KV CLI) — use `tools/manage-config.py`
 - PIN / password authentication
 - Auto-save (use explicit Save button)
 - Mobile responsive / card view
-- CSV export (JSON only)
 - Historical trend charts / graphs
 - LINE/Email notifications
 - Multi-company support
