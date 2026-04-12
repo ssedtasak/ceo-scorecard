@@ -14,9 +14,9 @@ let currentMonth = '';    // "2026-04" format
 
 // Role badge colors (hex for reliability - Tailwind class interpolation doesn't work)
 const roleColors = {
-  ceo: { bg: '#9333EA', text: '#FFFFFF' },   // purple-500
-  lead: { bg: '#2563EB', text: '#FFFFFF' },   // blue-500
-  member: { bg: '#16A34A', text: '#FFFFFF' }  // green-500
+  ceo: { bg: '#9333EA', text: '#000000' },   // purple-500
+  lead: { bg: '#2563EB', text: '#000000' },   // blue-500
+  member: { bg: '#16A34A', text: '#000000' }  // green-500
 };
 const roleLabels = {
   ceo: 'CEO',
@@ -479,7 +479,7 @@ function renderMetricRow(metric) {
       </div>
     </td>
     <td class="px-2 py-2">
-      <span class="inline-block px-3 py-1 rounded-full text-white text-xs font-bold metric-owner">
+      <span class="inline-block px-3 py-1 rounded-full text-xs font-bold metric-owner">
         ${metric.owner || '-'}
       </span>
     </td>
@@ -519,7 +519,7 @@ function renderMetricRow(metric) {
     const ownerSpan = row.querySelector('.metric-owner');
     if (ownerSpan) {
       const role = getOwnerRole(metric.owner);
-      const colors = roleColors[role] || { bg: '#9CA3AF', text: '#FFFFFF' };
+      const colors = roleColors[role] || { bg: '#9CA3AF', text: '#000000' };
       ownerSpan.style.backgroundColor = colors.bg;
       ownerSpan.style.color = colors.text;
     }
