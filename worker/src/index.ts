@@ -5,6 +5,9 @@ export interface Env {
   SCORECARD_KV: KVNamespace;
   JWT_SECRET: string;
   ALLOWED_ORIGIN: string;
+  // Webhook URLs (set via wrangler secret or vars)
+  WEBHOOK_WEEKLY_SUMMARY_URL?: string;
+  WEBHOOK_MONDAY_REMINDER_URL?: string;
 }
 
 // ============================================================
@@ -78,6 +81,16 @@ export default {
       const putDataMatch = path.match(/^\/api\/data\/(\d{4}-\d{2})$/);
       if (putDataMatch && request.method === 'PUT') {
         return corsResponse(env, await handlePutData(request, env, putDataMatch[1]));
+      }
+
+      // POST /api/webhook/weekly-summary
+      if (path === '/api/webhook/weekly-summary' && request.method === 'POST') {
+        return corsResponse(env, await handleWeeklySummary(env));
+      }
+
+      // POST /api/webhook/monday-reminder
+      if (path === '/api/webhook/monday-reminder' && request.method === 'POST') {
+        return corsResponse(env, await handleMondayReminder(env));
       }
 
       return corsResponse(env, json({ error: 'Not found' }, 404));
@@ -304,6 +317,123 @@ async function handlePutData(request: Request, env: Env, month: string): Promise
   await env.SCORECARD_KV.put(key, JSON.stringify(newData));
 
   return json({ success: true, lastUpdated: now });
+}
+
+// ============================================================
+// Webhook Handlers
+// ============================================================
+
+async function handleWeeklySummary(env: Env): Promise<Response> {
+  const webhookUrl = env.WEBHOOK_WEEKLY_SUMMARY_URL;
+  
+  if (!webhookUrl) {
+    return json({ error: 'Weekly summary webhook not configured' }, 400);
+  }
+
+  // Get current month data
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const key = `data:${month}`;
+  
+  const dataRaw = await env.SCORECARD_KV.get(key);
+  if (!dataRaw) {
+    return json({ error: 'No data found for current month' }, 404);
+  }
+
+  // Get config for section and metric names
+  const [sectionsRaw, metricsRaw] = await Promise.all([
+    env.SCORECARD_KV.get('config:sections'),
+    env.SCORECARD_KV.get('config:metrics'),
+  ]);
+
+  const sections = sectionsRaw ? JSON.parse(sectionsRaw) : [];
+  const metrics = metricsRaw ? JSON.parse(metricsRaw) : [];
+  const data = JSON.parse(dataRaw);
+
+  // Build summary
+  const statusCounts = { green: 0, lgreen: 0, yellow: 0, lred: 0, red: 0 };
+  const redMetrics: Array<{ name: string; section: string; notes: string }> = [];
+
+  for (const [metricId, entry] of Object.entries(data.entries || {})) {
+    const metric = metrics.find((m: { id: string }) => m.id === metricId);
+    const section = sections.find((s: { id: string }) => s.id === metric?.sectionId);
+    
+    if (entry.status && statusCounts.hasOwnProperty(entry.status)) {
+      statusCounts[entry.status as keyof typeof statusCounts]++;
+    }
+    
+    if (entry.status === 'red' && metric) {
+      redMetrics.push({
+        name: metric.name,
+        section: section?.name || 'Unknown',
+        notes: entry.notes || ''
+      });
+    }
+  }
+
+  const payload = {
+    month,
+    generatedAt: new Date().toISOString(),
+    summary: statusCounts,
+    redMetrics,
+    message: redMetrics.length > 0 
+      ? `⚠️ ${redMetrics.length} metrics in Red status need attention`
+      : '✅ All metrics are on track'
+  };
+
+  // Send to webhook
+  try {
+    const webhookResponse = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    if (!webhookResponse.ok) {
+      return json({ error: 'Webhook request failed', status: webhookResponse.status }, 502);
+    }
+
+    return json({ success: true, message: 'Weekly summary sent' });
+  } catch (err) {
+    return json({ error: 'Failed to send webhook', details: String(err) }, 500);
+  }
+}
+
+async function handleMondayReminder(env: Env): Promise<Response> {
+  const webhookUrl = env.WEBHOOK_MONDAY_REMINDER_URL;
+  
+  if (!webhookUrl) {
+    return json({ error: 'Monday reminder webhook not configured' }, 400);
+  }
+
+  const now = new Date();
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+  const payload = {
+    type: 'monday_reminder',
+    month,
+    message: '📋 Weekly KPI entry is due! Please update your metrics by Monday afternoon.',
+    deadline: 'Every Monday',
+    dashboardUrl: 'https://ceo-scorecard.pages.dev',
+    generatedAt: new Date().toISOString()
+  };
+
+  // Send to webhook
+  try {
+    const webhookResponse = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    if (!webhookResponse.ok) {
+      return json({ error: 'Webhook request failed', status: webhookResponse.status }, 502);
+    }
+
+    return json({ success: true, message: 'Monday reminder sent' });
+  } catch (err) {
+    return json({ error: 'Failed to send webhook', details: String(err) }, 500);
+  }
 }
 
 // ============================================================

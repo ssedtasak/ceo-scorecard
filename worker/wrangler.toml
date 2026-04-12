@@ -3,7 +3,7 @@ main = "src/index.ts"
 compatibility_date = "2026-04-01"
 
 [vars]
-ALLOWED_ORIGIN = "http://localhost:3000"
+ALLOWED_ORIGIN = "http://localhost:3003"
 
 # JWT_SECRET must be set as a Cloudflare secret — never put it in [vars]:
 #   wrangler secret put JWT_SECRET

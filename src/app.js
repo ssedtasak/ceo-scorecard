@@ -151,10 +151,44 @@ function showDashboard() {
 
 async function renderDashboard() {
   renderControlsBar();
-  renderLegend();
   await fetchConfig();
   await fetchMonthData(currentMonth);
+  renderStatusSummary();
+  renderLegend();
   renderSections();
+  updateHistoricalIndicator();
+}
+
+function renderStatusSummary() {
+  const container = document.getElementById('status-summary-container');
+  if (container) {
+    container.innerHTML = renderStatusSummaryWidget();
+    
+    // Add click handlers for status filtering
+    container.querySelectorAll('[data-status]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const status = btn.dataset.status;
+        highlightMetricsByStatus(status);
+      });
+    });
+  }
+}
+
+function highlightMetricsByStatus(status) {
+  // Highlight all rows with the selected status
+  document.querySelectorAll('[id^="metric-row-"]').forEach(row => {
+    const metricId = row.id.replace('metric-row-', '');
+    const entry = monthData?.entries?.[metricId];
+    const rowStatus = entry?.status || '';
+    
+    if (status === rowStatus) {
+      row.classList.add('ring-2', 'ring-yellow-400');
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => {
+        row.classList.remove('ring-2', 'ring-yellow-400');
+      }, 2000);
+    }
+  });
 }
 
 function renderControlsBar() {
@@ -175,6 +209,9 @@ function renderControlsBar() {
           <span class="bg-[#FFE600] text-[#1A1A2E] px-4 py-2 rounded-full font-bold text-sm">
             Manual · Every Monday
           </span>
+          <span id="historical-indicator" class="hidden bg-gray-500 text-white px-4 py-2 rounded-full font-bold text-sm">
+            📅 Viewing Past Data
+          </span>
           <span id="last-updated" class="text-gray-600 text-sm font-semibold"></span>
         </div>
 
@@ -184,8 +221,11 @@ function renderControlsBar() {
             💾 Save
           </button>
           ${currentUser?.role !== 'member' ? `
-            <button id="export-btn" class="retro-btn bg-[#7B5FFF] text-white font-bold px-6 py-2">
-              📥 Export JSON
+            <button id="export-json-btn" class="retro-btn bg-[#7B5FFF] text-white font-bold px-4 py-2">
+              📥 JSON
+            </button>
+            <button id="export-csv-btn" class="retro-btn bg-[#00C853] text-white font-bold px-4 py-2">
+              📊 CSV
             </button>
           ` : ''}
           
@@ -209,7 +249,8 @@ function renderControlsBar() {
   document.getElementById('prev-month').addEventListener('click', () => navigateMonth(-1));
   document.getElementById('next-month').addEventListener('click', () => navigateMonth(1));
   document.getElementById('save-btn').addEventListener('click', saveMonthData);
-  document.getElementById('export-btn')?.addEventListener('click', exportJSON);
+  document.getElementById('export-json-btn')?.addEventListener('click', exportJSON);
+  document.getElementById('export-csv-btn')?.addEventListener('click', exportCSV);
   document.getElementById('logout-btn').addEventListener('click', logout);
 
   updateMonthDisplay();
@@ -249,13 +290,16 @@ function renderSections() {
   }
 
   config.sections.forEach(section => {
+    // Strip owner name from section display (e.g., "Marketing — Bungkee" -> "Marketing")
+    const sectionDisplayName = section.name.split(' — ')[0];
+    
     const sectionEl = document.createElement('div');
     sectionEl.className = 'retro-card bg-white mb-6 overflow-hidden';
     sectionEl.innerHTML = `
       <div class="px-6 py-4 text-white" style="background-color: ${section.headerColor || section.color}">
         <h2 class="text-xl font-black flex items-center gap-3">
           <span class="text-2xl">${section.icon || '📊'}</span>
-          ${section.name}
+          ${sectionDisplayName}
         </h2>
       </div>
       <div class="p-4 overflow-x-auto">
@@ -263,12 +307,28 @@ function renderSections() {
           <thead>
             <tr class="text-left text-sm text-gray-600 border-b-2 border-gray-300">
               <th class="pb-3 pr-4 min-w-[200px]">Metric</th>
-              <th class="pb-3 px-2 text-center">[1-7]</th>
-              <th class="pb-3 px-2 text-center">[8-14]</th>
-              <th class="pb-3 px-2 text-center">[15-21]</th>
-              <th class="pb-3 px-2 text-center">[22-28]</th>
-              <th class="pb-3 px-2 text-center">[29-31]</th>
-              <th class="pb-3 px-2 text-center font-bold">Actual</th>
+              <th class="pb-3 px-2 text-center min-w-[80px]">
+                <div class="font-bold text-[#1A1A2E]">Wk1</div>
+                <div class="text-xs font-semibold">[1–7]</div>
+              </th>
+              <th class="pb-3 px-2 text-center min-w-[80px]">
+                <div class="font-bold text-[#1A1A2E]">Wk2</div>
+                <div class="text-xs font-semibold">[8–14]</div>
+              </th>
+              <th class="pb-3 px-2 text-center min-w-[80px]">
+                <div class="font-bold text-[#1A1A2E]">Wk3</div>
+                <div class="text-xs font-semibold">[15–21]</div>
+              </th>
+              <th class="pb-3 px-2 text-center min-w-[80px]">
+                <div class="font-bold text-[#1A1A2E]">Wk4</div>
+                <div class="text-xs font-semibold">[22–28]</div>
+              </th>
+              <th class="pb-3 px-2 text-center min-w-[80px]">
+                <div class="font-bold text-[#1A1A2E]">Rem</div>
+                <div class="text-xs font-semibold">[29–30]</div>
+              </th>
+              <th class="pb-3 px-2 text-center font-bold min-w-[80px]">Actual</th>
+              <th class="pb-3 px-2 text-center min-w-[60px]">Trend</th>
               <th class="pb-3 px-2 text-center min-w-[100px]">Target</th>
               <th class="pb-3 px-2 text-center min-w-[100px]">Status</th>
               <th class="pb-3 px-2 min-w-[80px]">Owner</th>
@@ -375,6 +435,22 @@ function renderMetricRow(metric) {
     <td class="px-2 py-2 text-center">
       <span id="actual-${metric.id}" class="num font-bold text-lg">${actual}</span>
     </td>
+    <td class="px-2 py-2 text-center">
+      ${(() => {
+        const trend = calculateTrend(metric.id);
+        if (!trend.direction) return '<span class="text-gray-300">–</span>';
+        return `
+          <span 
+            id="trend-${metric.id}"
+            class="inline-flex items-center justify-center w-8 h-8 rounded-full font-bold text-lg"
+            style="color: ${getTrendColor(trend.direction)}"
+            title="vs previous week: ${trend.percentChange > 0 ? '+' : ''}${trend.percentChange}%"
+          >
+            ${getTrendIcon(trend.direction)}
+          </span>
+        `;
+      })()}
+    </td>
     <td class="px-2 py-2">
       ${canUserEditTarget() ? `
         <input type="text" 
@@ -387,14 +463,17 @@ function renderMetricRow(metric) {
       `}
     </td>
     <td class="px-2 py-2">
-      <select id="status-${metric.id}" ${disabledAttr} class="w-full p-2 border-2 border-gray-300 rounded-lg font-bold">
-        <option value="">--</option>
-        <option value="green" ${status === 'green' ? 'selected' : ''} style="color: #00C853">✓ On Track</option>
-        <option value="lgreen" ${status === 'lgreen' ? 'selected' : ''} style="color: #7a9900">◐ Slightly Behind</option>
-        <option value="yellow" ${status === 'yellow' ? 'selected' : ''} style="color: #ccad00">◑ Behind + Plan</option>
-        <option value="lred" ${status === 'lred' ? 'selected' : ''} style="color: #cc4444">△ Behind, No Plan</option>
-        <option value="red" ${status === 'red' ? 'selected' : ''} style="color: #cc2222">✕ Missed</option>
-      </select>
+      <div class="flex items-center gap-2">
+        <span class="w-5 h-5 rounded-full border-2 border-[#1A1A2E] flex-shrink-0" style="background-color: ${statusColors[status] || 'transparent'}"></span>
+        <select id="status-${metric.id}" ${disabledAttr} class="flex-1 p-2 border-2 border-gray-300 rounded-lg font-bold">
+          <option value="">--</option>
+          <option value="green" ${status === 'green' ? 'selected' : ''} style="color: #00C853">✓ On Track</option>
+          <option value="lgreen" ${status === 'lgreen' ? 'selected' : ''} style="color: #7a9900">◐ Slightly Behind</option>
+          <option value="yellow" ${status === 'yellow' ? 'selected' : ''} style="color: #ccad00">◑ Behind + Plan</option>
+          <option value="lred" ${status === 'lred' ? 'selected' : ''} style="color: #cc4444">△ Behind, No Plan</option>
+          <option value="red" ${status === 'red' ? 'selected' : ''} style="color: #cc2222">✕ Missed</option>
+        </select>
+      </div>
     </td>
     <td class="px-2 py-2">
       <span class="inline-block px-3 py-1 rounded-full text-white text-xs font-bold bg-${roleColors[getOwnerRole(metric.owner)] || 'bg-gray-400'}">
@@ -458,6 +537,123 @@ function getOwnerRole(ownerName) {
     'CEO (Arm)': 'ceo'
   };
   return ownerMap[ownerName] || 'member';
+}
+
+// ============================================================
+// Trend Calculation
+// ============================================================
+
+function calculateTrend(metricId) {
+  // Compare current week (latest non-empty) vs previous week
+  // Returns: { direction: 'up'|'down'|'flat'|null, percentChange: number|null }
+  const entry = monthData?.entries?.[metricId]?.weeklyData || {};
+  const weeks = ['w1', 'w2', 'w3', 'w4'];
+  
+  // Find current week (last non-empty)
+  let currentWeekIdx = -1;
+  let currentValue = 0;
+  for (let i = weeks.length - 1; i >= 0; i--) {
+    const val = parseFloat(entry[weeks[i]]);
+    if (!isNaN(val) && val !== 0) {
+      currentWeekIdx = i;
+      currentValue = val;
+      break;
+    }
+  }
+  
+  if (currentWeekIdx <= 0) return { direction: null, percentChange: null };
+  
+  // Find previous week
+  let prevValue = 0;
+  for (let i = currentWeekIdx - 1; i >= 0; i--) {
+    const val = parseFloat(entry[weeks[i]]);
+    if (!isNaN(val) && val !== 0) {
+      prevValue = val;
+      break;
+    }
+  }
+  
+  if (prevValue === 0) return { direction: null, percentChange: null };
+  
+  const percentChange = ((currentValue - prevValue) / prevValue) * 100;
+  
+  if (Math.abs(percentChange) < 1) return { direction: 'flat', percentChange: 0 };
+  return {
+    direction: percentChange > 0 ? 'up' : 'down',
+    percentChange: Math.round(percentChange)
+  };
+}
+
+function getTrendIcon(direction) {
+  switch (direction) {
+    case 'up': return '↑';
+    case 'down': return '↓';
+    case 'flat': return '→';
+    default: return '';
+  }
+}
+
+function getTrendColor(direction) {
+  switch (direction) {
+    case 'up': return '#00C853';  // Green - improving
+    case 'down': return '#FF3B3B'; // Red - declining
+    case 'flat': return '#9CA3AF'; // Gray - flat
+    default: return 'transparent';
+  }
+}
+
+// ============================================================
+// Status Summary
+// ============================================================
+
+function calculateStatusSummary() {
+  if (!monthData?.entries) return {};
+  
+  const summary = { green: 0, lgreen: 0, yellow: 0, lred: 0, red: 0 };
+  
+  config?.metrics?.forEach(metric => {
+    const status = monthData.entries[metric.id]?.status || '';
+    if (status && summary.hasOwnProperty(status)) {
+      summary[status]++;
+    }
+  });
+  
+  return summary;
+}
+
+function renderStatusSummaryWidget() {
+  const summary = calculateStatusSummary();
+  const total = Object.values(summary).reduce((a, b) => a + b, 0);
+  
+  if (total === 0) return ''; // No data yet
+  
+  const statuses = [
+    { key: 'green', label: 'On Track', color: '#00C853' },
+    { key: 'lgreen', label: 'Slightly Behind', color: '#C8FF00' },
+    { key: 'yellow', label: 'Behind + Plan', color: '#FFE600' },
+    { key: 'lred', label: 'Behind, No Plan', color: '#FF6B6B' },
+    { key: 'red', label: 'Missed Target', color: '#FF3B3B' }
+  ];
+  
+  return `
+    <div id="status-summary" class="max-w-[1400px] mx-auto px-4 py-3 bg-white border-b-3 border-[#1A1A2E]">
+      <div class="flex items-center gap-6 flex-wrap">
+        <span class="text-sm font-bold text-gray-600">Status Summary:</span>
+        ${statuses.map(s => `
+          <button 
+            class="flex items-center gap-2 px-3 py-1 rounded-full border-2 border-[#1A1A2E] hover:scale-105 transition-transform cursor-pointer ${summary[s.key] > 0 ? 'ring-2 ring-offset-1' : 'opacity-50'}"
+            style="--tw-ring-color: ${s.color}; background-color: ${summary[s.key] > 0 ? s.color + '20' : 'transparent'}"
+            data-status="${s.key}"
+            title="${s.label}"
+          >
+            <span class="w-4 h-4 rounded-full border border-[#1A1A2E]" style="background-color: ${s.color}"></span>
+            <span class="font-bold text-sm">${summary[s.key]}</span>
+          </button>
+        `).join('')}
+        <span class="text-sm text-gray-500 ml-auto">${total} metrics tracked</span>
+      </div>
+    </div>
+  `;
 }
 
 // ============================================================
@@ -564,6 +760,7 @@ async function saveMonthData() {
     if (res.ok) {
       monthData = await res.json();
       updateLastUpdated();
+      renderStatusSummary(); // Refresh status summary after save
       saveBtn.innerHTML = '✅ Saved!';
       setTimeout(() => {
         saveBtn.innerHTML = originalText;
@@ -605,10 +802,54 @@ function calculateActual(weeklyData) {
 function navigateMonth(delta) {
   const [year, month] = currentMonth.split('-').map(Number);
   const newDate = new Date(year, month - 1 + delta, 1);
+  
+  // Check limits: 6 months back, 2 months forward
+  const now = new Date();
+  const minDate = new Date(now.getFullYear(), now.getMonth() - 6, 1);
+  const maxDate = new Date(now.getFullYear(), now.getMonth() + 2, 1);
+  
+  if (newDate < minDate || newDate > maxDate) {
+    return; // Out of range
+  }
+  
   currentMonth = `${newDate.getFullYear()}-${String(newDate.getMonth() + 1).padStart(2, '0')}`;
   
   updateMonthDisplay();
-  fetchMonthData(currentMonth).then(() => renderSections());
+  updateHistoricalIndicator();
+  fetchMonthData(currentMonth).then(() => {
+    renderSections();
+    renderStatusSummary();
+  });
+}
+
+function updateHistoricalIndicator() {
+  const saveBtn = document.getElementById('save-btn');
+  const indicator = document.getElementById('historical-indicator');
+  
+  // Check if viewing current month
+  const now = new Date();
+  const [year, month] = currentMonth.split('-').map(Number);
+  const isCurrentMonth = year === now.getFullYear() && month === now.getMonth() + 1;
+  
+  if (isCurrentMonth) {
+    // Current month - enable save, hide indicator
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.classList.remove('opacity-50');
+    }
+    if (indicator) {
+      indicator.classList.add('hidden');
+    }
+  } else {
+    // Historical month - disable save, show indicator
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.classList.add('opacity-50');
+    }
+    if (indicator) {
+      indicator.classList.remove('hidden');
+    }
+  }
 }
 
 function updateMonthDisplay() {
@@ -661,6 +902,85 @@ function exportJSON() {
   const a = document.createElement('a');
   a.href = url;
   a.download = `ceo-scorecard-${currentMonth}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+function exportCSV() {
+  if (!monthData || !config) {
+    alert('No data to export');
+    return;
+  }
+
+  const headers = ['Metric Name', 'Subtitle', 'Wk1', 'Wk2', 'Wk3', 'Wk4', 'Remainder', 'Monthly Actual', 'Target', 'Status', 'Owner', 'Notes'];
+  const rows = [];
+
+  // Build section name map
+  const sectionNameMap = {};
+  config.sections.forEach(s => {
+    sectionNameMap[s.id] = s.name.split(' — ')[0];
+  });
+
+  // Get metrics sorted by section order
+  const sortedMetrics = [...config.metrics].sort((a, b) => {
+    const sectionA = config.sections.find(s => s.id === a.sectionId);
+    const sectionB = config.sections.find(s => s.id === b.sectionId);
+    return (sectionA?.order || 0) - sectionB?.order || a.order - b.order;
+  });
+
+  sortedMetrics.forEach(metric => {
+    const entry = monthData.entries?.[metric.id] || {};
+    const weeklyData = entry.weeklyData || {};
+    const target = monthData.targets?.[metric.id] || metric.target || '';
+    const status = entry.status || '';
+    const notes = (entry.notes || '').replace(/"/g, '""'); // Escape quotes for CSV
+
+    // Calculate actual
+    const values = [weeklyData.w1, weeklyData.w2, weeklyData.w3, weeklyData.w4, weeklyData.rem];
+    let sum = 0;
+    let hasData = false;
+    values.forEach(v => {
+      if (v && !isNaN(parseFloat(v))) {
+        sum += parseFloat(v);
+        hasData = true;
+      }
+    });
+    const actual = hasData ? (sum === Math.floor(sum) ? sum.toString() : sum.toFixed(1)) : '';
+
+    // Status labels
+    const statusLabels = {
+      green: 'On Track',
+      lgreen: 'Slightly Behind',
+      yellow: 'Behind + Plan',
+      lred: 'Behind, No Plan',
+      red: 'Missed Target'
+    };
+
+    rows.push([
+      `"${metric.name}"`,
+      `"${metric.subtitle || ''}"`,
+      `"${weeklyData.w1 || ''}"`,
+      `"${weeklyData.w2 || ''}"`,
+      `"${weeklyData.w3 || ''}"`,
+      `"${weeklyData.w4 || ''}"`,
+      `"${weeklyData.rem || ''}"`,
+      `"${actual}"`,
+      `"${target}"`,
+      `"${statusLabels[status] || ''}"`,
+      `"${metric.owner || ''}"`,
+      `"${notes}"`
+    ]);
+  });
+
+  const csvContent = [headers.join(','), ...rows.join(',\n').split('\n')].join('\n');
+  const BOM = '\uFEFF'; // UTF-8 BOM for Excel compatibility
+  const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `ceo-scorecard-${currentMonth}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
