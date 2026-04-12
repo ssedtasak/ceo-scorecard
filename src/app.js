@@ -295,12 +295,23 @@ function renderSections() {
     // Strip owner name from section display (e.g., "Marketing — Bungkee" -> "Marketing")
     const sectionDisplayName = section.name.split(' — ')[0];
     
+    // Section header colors (use icon-based colors if not set)
+    const sectionColors = {
+      '🌿': '#16A34A',  // Evergreen - green
+      '⭐': '#EAB308',  // North Star - yellow/gold
+      '📢': '#2563EB',  // Marketing - blue
+      '🎬': '#8B5CF6',  // Production - purple
+      '🍣': '#DB2777',  // Maki Baki - pink
+      '🤝': '#EA580C'   // KOL - orange
+    };
+    const headerColor = section.headerColor || section.color || sectionColors[section.icon] || '#1A1A2E';
+    
     const sectionEl = document.createElement('div');
     sectionEl.className = 'retro-card bg-white mb-6 overflow-hidden';
     sectionEl.innerHTML = `
-      <div class="px-6 py-4 text-white" style="background-color: ${section.headerColor || section.color}">
+      <div class="px-6 py-4 text-white shadow-lg" style="background: linear-gradient(135deg, ${headerColor} 0%, ${headerColor}dd 100%)">
         <h2 class="text-xl font-black flex items-center gap-3">
-          <span class="text-2xl">${section.icon || '📊'}</span>
+          <span class="text-2xl drop-shadow">${section.icon || '📊'}</span>
           ${sectionDisplayName}
         </h2>
       </div>
