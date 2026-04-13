@@ -1153,6 +1153,9 @@ function openConfigModal() {
     if (e.target === modal) modal.remove();
   });
   
+  document.getElementById('add-section-btn').addEventListener('click', addSection);
+  document.getElementById('add-metric-btn').addEventListener('click', addMetric);
+  
   loadConfigData();
 }
 
@@ -1259,6 +1262,62 @@ window.deleteMetric = function(id) {
     }
   }).catch(err => alert('Error: ' + err.message));
 };
+
+function addSection() {
+  const id = prompt('Section ID (unique, no spaces):', 'new-section');
+  if (!id) return;
+  
+  const name = prompt('Section name:', 'New Section');
+  if (!name) return;
+  
+  const icon = prompt('Icon (emoji):', '📊');
+  
+  updateSection({ id, name, icon, headerColor: '#0066FF' });
+}
+
+function addMetric() {
+  const id = prompt('Metric ID (unique, no spaces):', 'new-metric');
+  if (!id) return;
+  
+  const name = prompt('Metric name:', 'New Metric');
+  if (!name) return;
+  
+  const subtitle = prompt('Subtitle:', '');
+  const target = prompt('Target:', '');
+  const owner = prompt('Owner:', 'CoS');
+  
+  // List available sections
+  const sectionIds = config.sections.map(s => `${s.id}: ${s.name}`).join('\n');
+  const sectionId = prompt(`Section ID:\n${sectionIds}`, 'evergreen');
+  if (!sectionId) return;
+  
+  const metric = {
+    id,
+    name,
+    subtitle,
+    target,
+    owner,
+    sectionId,
+    order: 99
+  };
+  
+  // Call API to add metric
+  fetch(`${API_URL}/api/config/metrics`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    },
+    body: JSON.stringify({ action: 'add', metric })
+  }).then(r => r.json()).then(data => {
+    if (data.success) {
+      loadConfigData();
+      fetchConfig();
+    } else {
+      alert('Error: ' + (data.error || 'Unknown error'));
+    }
+  }).catch(err => alert('Error: ' + err.message));
+}
 
 async function updateSection(section) {
   try {

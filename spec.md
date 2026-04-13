@@ -489,7 +489,9 @@ wrangler pages deploy src --project-name=ceo-scorecard
 | Phase 1 | Workers API (4 endpoints) + seed script | ✅ Complete |
 | Phase 2 | Frontend HTML (login + dashboard + status + save) | ✅ Complete |
 | Phase 3 | Deploy + test + fix | ✅ Complete |
-| **Total** | **Lean MVP** | ✅ **3–4 days** |
+| Phase 4 | Config Management & Bulk CSV | ✅ Complete |
+| Phase 5 | AI Read API | ✅ Complete |
+| **Total** | **Lean MVP + Features** | ✅ **All phases complete** |
 
 ### Phase 2 Enhancements (v1.1) — COMPLETED
 
@@ -523,13 +525,27 @@ wrangler pages deploy src --project-name=ceo-scorecard
 | CSV Bulk Import | Upload CSV to bulk-update entries via PUT /api/data/:month | ✅ Complete |
 | JWT Signature Fix | Fixed base64 decoding for HMAC-SHA256 signatures | ✅ Complete |
 
-### Phase 3 — AI Read API (Post-MVP)
+### Phase 5 (v1.3) — AI Read API
 
-| Phase | Deliverable | Duration |
+| Feature | Description | Status |
 |---|---|---|
-| Phase 4 | AI snapshot endpoint + API key auth | 0.5 day |
+| GET /api/ai/snapshot | Read-only API for AI agents to fetch scorecard data | ✅ Complete |
+| X-API-Key Auth | Separate from JWT, uses `AI_API_KEY` secret | ✅ Complete |
+| Cache-Control | Returns `max-age=300` header to prevent polling | ✅ Complete |
 
-#### 4.1 AI Snapshot Endpoint
+#### AI Snapshot API
+
+```
+GET /api/ai/snapshot?month=2026-04
+Headers: X-API-Key: <your-api-key>
+```
+
+Response format:
+- Flat structure with sections and metrics
+- Weekly data (w1-w4, rem) + calculated actual
+- Status and notes for each metric
+
+**Set API Key:** `wrangler secret put AI_API_KEY`
 
 Read-only API ให้ AI agent/tool ดึงข้อมูล Scorecard ได้ โดยไม่ขัดกับ core philosophy ("Manual Entry is a Feature") เพราะ AI อ่านอย่างเดียว ไม่เขียน
 

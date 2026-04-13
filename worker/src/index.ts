@@ -8,6 +8,8 @@ export interface Env {
   // Webhook URLs (set via wrangler secret or vars)
   WEBHOOK_WEEKLY_SUMMARY_URL?: string;
   WEBHOOK_MONDAY_REMINDER_URL?: string;
+  // AI API Key (set via wrangler secret put AI_API_KEY)
+  AI_API_KEY?: string;
 }
 
 // ============================================================
@@ -107,6 +109,11 @@ export default {
       // POST /api/webhook/monday-reminder
       if (path === '/api/webhook/monday-reminder' && request.method === 'POST') {
         return corsResponse(env, await handleMondayReminder(env));
+      }
+
+      // GET /api/ai/snapshot - Read-only AI snapshot (API Key auth)
+      if (path === '/api/ai/snapshot' && request.method === 'GET') {
+        return corsResponse(env, await handleAISnapshot(request, env));
       }
 
       return corsResponse(env, json({ error: 'Not found' }, 404));
@@ -592,6 +599,131 @@ async function handleMondayReminder(env: Env): Promise<Response> {
   } catch (err) {
     return json({ error: 'Failed to send webhook', details: String(err) }, 500);
   }
+}
+
+// ============================================================
+// AI Snapshot (Read-only API for external tools)
+// ============================================================
+
+async function handleAISnapshot(request: Request, env: Env): Promise<Response> {
+  // Verify API Key
+  const apiKey = request.headers.get('X-API-Key');
+  if (!apiKey || apiKey !== env.AI_API_KEY) {
+    return json({ error: 'Invalid or missing X-API-Key header' }, 401);
+  }
+
+  // Get month from query param, default to current month
+  const url = new URL(request.url);
+  const month = url.searchParams.get('month') || 
+    `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+
+  // Validate month format
+  if (!/^\d{4}-\d{2}$/.test(month)) {
+    return json({ error: 'Invalid month format. Use YYYY-MM' }, 400);
+  }
+
+  // Fetch config (sections and metrics are stored separately)
+  const [sectionsRaw, metricsRaw] = await Promise.all([
+    env.SCORECARD_KV.get('config:sections'),
+    env.SCORECARD_KV.get('config:metrics'),
+  ]);
+
+  if (!sectionsRaw || !metricsRaw) {
+    return json({ error: 'Config not found' }, 500);
+  }
+
+  let sections: Array<{ id: string; name: string; icon: string; order: number }>;
+  let metrics: Array<{
+    id: string;
+    name: string;
+    subtitle: string;
+    sectionId: string;
+    target: string;
+    owner: string;
+    order: number;
+  }>;
+  
+  try {
+    sections = JSON.parse(sectionsRaw);
+    metrics = JSON.parse(metricsRaw);
+  } catch {
+    return json({ error: 'Invalid config data' }, 500);
+  }
+
+  // Fetch data for the month
+  const dataRaw = await env.SCORECARD_KV.get(`data:${month}`);
+  let monthData: { lastUpdated?: string; entries?: Record<string, unknown> } = { entries: {} };
+  if (dataRaw) {
+    try {
+      monthData = JSON.parse(dataRaw);
+    } catch {
+      // Keep empty entries if parse fails
+    }
+  }
+
+  // Build response - flat structure for easy LLM parsing
+  const sectionsOutput = sections
+    .sort((a, b) => (a.order || 99) - (b.order || 99))
+    .map(section => {
+      const sectionMetrics = metrics
+        .filter(m => m.sectionId === section.id)
+        .sort((a, b) => (a.order || 99) - (b.order || 99))
+        .map(metric => {
+          const entry = (monthData.entries || {})[metric.id] as {
+            w1?: string;
+            w2?: string;
+            w3?: string;
+            w4?: string;
+            rem?: string;
+            status?: string;
+            notes?: string;
+          } || {};
+
+          return {
+            name: metric.name,
+            subtitle: metric.subtitle,
+            owner: metric.owner,
+            target: metric.target,
+            weekly: {
+              w1: entry.w1 || '',
+              w2: entry.w2 || '',
+              w3: entry.w3 || '',
+              w4: entry.w4 || '',
+              rem: entry.rem || ''
+            },
+            actual: sumActual(entry),
+            status: entry.status || '',
+            notes: entry.notes || ''
+          };
+        });
+
+      return {
+        name: section.name,
+        icon: section.icon,
+        metrics: sectionMetrics
+      };
+    });
+
+  const response = {
+    month,
+    lastUpdated: monthData.lastUpdated || null,
+    sections: sectionsOutput
+  };
+
+  return new Response(JSON.stringify(response, null, 2), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json',
+      'Cache-Control': 'max-age=300' // Cache for 5 minutes
+    }
+  });
+}
+
+function sumActual(entry: { w1?: string; w2?: string; w3?: string; w4?: string; rem?: string }): number {
+  const values = [entry.w1, entry.w2, entry.w3, entry.w4, entry.rem]
+    .map(v => parseFloat(String(v).replace(/[^0-9.-]/g, '')))
+    .filter(n => !isNaN(n));
+  return values.reduce((sum, n) => sum + n, 0);
 }
 
 // ============================================================
