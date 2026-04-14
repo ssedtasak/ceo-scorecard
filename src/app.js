@@ -11,6 +11,7 @@ let token = null;         // JWT string
 let config = null;        // { sections, metrics }
 let monthData = null;     // { month, entries, targets, lastUpdated }
 let currentMonth = '';    // "2026-04" format
+let showMyMetricsOnly = false; // Filter toggle for Members
 
 // Role badge colors (hex for reliability - Tailwind class interpolation doesn't work)
 const roleColors = {
@@ -31,39 +32,25 @@ const roleLabels = {
 function renderLogin() {
   const loginScreen = document.getElementById('login-screen');
 
-  // Build options from config users or use defaults
-  const users = config?.users || [
-    { id: 'ceo', name: 'CEO', role: 'ceo' },
-    { id: 'lead-cos', name: 'CoS', role: 'lead' },
-    { id: 'bungkee', name: 'Bungkee', role: 'member' },
-    { id: 'ning', name: 'Ning', role: 'member' },
-    { id: 'bamm', name: 'Bamm', role: 'member' }
-  ];
-
-  const optionsHTML = users.map(u => 
-    `<option value="${u.id}">${u.name}</option>`
-  ).join('');
-
   loginScreen.innerHTML = `
     <div class="retro-card bg-white p-8 max-w-md w-full mx-4">
       <h1 class="text-3xl font-black text-center mb-2 text-[#1A1A2E]">CEO Scorecard</h1>
       <p class="text-center text-gray-600 mb-8">Weekly KPI Tracking</p>
       
       <div class="mb-6">
-        <label class="block text-sm font-bold mb-2 text-[#1A1A2E]">Select Your Name</label>
-        <select id="user-select" class="w-full p-3 border-3 border-[#1A1A2E] rounded-xl text-lg font-semibold">
-          <option value="">-- Choose --</option>
-          ${optionsHTML}
-        </select>
+        <label class="block text-sm font-bold mb-2 text-[#1A1A2E]">Enter Your PIN</label>
+        <input 
+          type="password" 
+          id="pin-input" 
+          maxlength="6" 
+          pattern="[0-9]*"
+          inputmode="numeric"
+          class="w-full p-3 border-3 border-[#1A1A2E] rounded-xl text-2xl font-mono text-center tracking-widest"
+          placeholder="••••••"
+          autocomplete="off">
       </div>
 
-      <div id="role-display" class="hidden mb-6 p-4 rounded-xl text-center">
-        <span id="role-badge-static" class="inline-block px-4 py-2 rounded-full text-white font-bold text-sm">
-          ${roleLabels[users[0]?.role] || 'Member'}
-        </span>
-      </div>
-
-      <button id="login-btn" class="retro-btn w-full bg-[#0066FF] text-white font-bold py-4 px-6 text-lg" disabled>
+      <button id="login-btn" class="retro-btn w-full bg-[#0066FF] text-white font-bold py-4 px-6 text-lg">
         Login
       </button>
 
@@ -71,27 +58,49 @@ function renderLogin() {
     </div>
   `;
 
-  const select = document.getElementById('user-select');
+  const pinInput = document.getElementById('pin-input');
   const btn = document.getElementById('login-btn');
-  const roleDisplay = document.getElementById('role-display');
-  const roleBadge = roleDisplay.querySelector('span');
 
-  select.addEventListener('change', () => {
-    const selectedUser = users.find(u => u.id === select.value);
-    if (selectedUser) {
-      roleDisplay.classList.remove('hidden');
-      const colors = roleColors[selectedUser.role] || { bg: '#9CA3AF', text: '#FFFFFF' };
-      roleBadge.style.backgroundColor = colors.bg;
-      roleBadge.style.color = colors.text;
-      roleBadge.textContent = roleLabels[selectedUser.role] || 'Member';
-      btn.disabled = false;
-    } else {
-      roleDisplay.classList.add('hidden');
-      btn.disabled = true;
+  pinInput.addEventListener('input', () => {
+    btn.disabled = pinInput.value.length < 4;
+  });
+
+  pinInput.addEventListener('keypress', (e) => {
+    if (e.key === 'Enter' && pinInput.value.length >= 4) {
+      loginWithPIN(pinInput.value);
     }
   });
 
-  btn.addEventListener('click', () => login(select.value));
+  btn.addEventListener('click', () => loginWithPIN(pinInput.value));
+}
+
+async function loginWithPIN(pin) {
+  const errorEl = document.getElementById('login-error');
+  errorEl.classList.add('hidden');
+
+  try {
+    const res = await fetch(`${API_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pin })
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || 'Login failed');
+    }
+
+    const data = await res.json();
+    token = data.token;
+    currentUser = data.user;
+    localStorage.setItem('ceo_token', token);
+    localStorage.setItem('ceo_user', JSON.stringify(currentUser));
+
+    showDashboard();
+  } catch (err) {
+    errorEl.textContent = err.message;
+    errorEl.classList.remove('hidden');
+  }
 }
 
 async function login(userId) {
@@ -219,6 +228,11 @@ function renderControlsBar() {
 
         <!-- Right Actions -->
         <div class="flex items-center gap-3">
+          ${currentUser?.role === 'member' ? `
+            <button id="my-metrics-toggle" class="retro-btn bg-[#FF6B35] text-white font-bold px-4 py-2">
+              📋 My Metrics
+            </button>
+          ` : ''}
           ${currentUser?.role === 'lead' ? `
             <button id="config-btn" class="retro-btn bg-[#2563EB] text-white font-bold px-4 py-2">
               ⚙️ Config
@@ -264,13 +278,14 @@ function renderControlsBar() {
   // Event listeners
   document.getElementById('prev-month').addEventListener('click', () => navigateMonth(-1));
   document.getElementById('next-month').addEventListener('click', () => navigateMonth(1));
-  document.getElementById('save-btn').addEventListener('click', saveMonthData);
+  document.getElementById('save-btn')?.addEventListener('click', saveMonthData);
   document.getElementById('export-json-btn')?.addEventListener('click', exportJSON);
   document.getElementById('export-csv-btn')?.addEventListener('click', exportCSV);
   document.getElementById('download-template-btn')?.addEventListener('click', downloadTemplate);
   document.getElementById('config-btn')?.addEventListener('click', openConfigModal);
   document.getElementById('import-csv-input')?.addEventListener('change', handleCSVImport);
-  document.getElementById('logout-btn').addEventListener('click', logout);
+  document.getElementById('logout-btn')?.addEventListener('click', logout);
+  document.getElementById('my-metrics-toggle')?.addEventListener('click', toggleMyMetrics);
 
   updateMonthDisplay();
 }
@@ -297,6 +312,24 @@ function renderLegend() {
       `).join('')}
     </div>
   `;
+}
+
+function toggleMyMetrics() {
+  showMyMetricsOnly = !showMyMetricsOnly;
+  const btn = document.getElementById('my-metrics-toggle');
+  if (btn) {
+    if (showMyMetricsOnly) {
+      btn.classList.remove('bg-[#FF6B35]');
+      btn.classList.add('bg-[#00C853]');
+      btn.textContent = '📋 All Metrics';
+    } else {
+      btn.classList.remove('bg-[#00C853]');
+      btn.classList.add('bg-[#FF6B35]');
+      btn.textContent = '📋 My Metrics';
+    }
+  }
+  renderSections();
+  renderStatusSummary();
 }
 
 function renderSections() {
@@ -369,8 +402,20 @@ function renderSections() {
     `;
     container.appendChild(sectionEl);
 
-    // Render metrics for this section
-    const metrics = config.metrics.filter(m => m.sectionId === section.id).sort((a, b) => a.order - b.order);
+    // Filter and render metrics for this section
+    let metrics = config.metrics.filter(m => m.sectionId === section.id).sort((a, b) => a.order - b.order);
+    
+    // Apply My Metrics filter for members
+    if (showMyMetricsOnly && currentUser?.role === 'member') {
+      metrics = metrics.filter(m => m.owner === currentUser.name);
+    }
+    
+    // Skip section if no metrics after filter
+    if (metrics.length === 0) {
+      sectionEl.style.display = 'none';
+      return;
+    }
+    
     const tbody = document.getElementById(`section-${section.id}-metrics`);
     
     metrics.forEach(metric => {
@@ -386,6 +431,7 @@ function renderMetricRow(metric) {
   const target = monthData?.targets?.[metric.id] || metric.target || '';
   const status = entry.status || '';
   const notes = entry.notes || '';
+  const lastEditedBy = entry.lastEditedBy || '';
 
   const canEdit = canUserEditMetric(metric);
   const readonly = canEdit ? '' : 'readonly bg-gray-100';
@@ -411,6 +457,7 @@ function renderMetricRow(metric) {
     <td class="py-3 pr-4">
       <div class="font-bold text-[#1A1A2E]">${metric.name}</div>
       <div class="text-xs text-gray-500">${metric.subtitle || ''}</div>
+      ${lastEditedBy ? `<div class="text-xs text-gray-400 mt-1">✏️ ${lastEditedBy}</div>` : ''}
     </td>
     <td class="px-2 py-2">
       <input type="text" 
@@ -1027,54 +1074,60 @@ function getDefaultConfig() {
     sections: [
       { id: 'evergreen', name: 'Evergreen Metrics — Financial & Health', icon: '🌿', color: '#0066FF', headerColor: '#0052CC', order: 1 },
       { id: 'northstar', name: 'North Star Metrics — Monthly Priorities', icon: '⭐', color: '#FF6B35', headerColor: '#E05520', order: 2 },
-      { id: 'marketing', name: 'Marketing — Social & Ads', icon: '📢', color: '#B57BEE', headerColor: '#9A5FD4', order: 3 },
-      { id: 'production', name: 'Production — Content & Video', icon: '🎬', color: '#7FFFCE', headerColor: '#5FDDB0', textColor: '#1A1A2E', order: 4 },
-      { id: 'makibaki', name: 'Maki Baki — Graphic + Menu', icon: '🎨', color: '#FF8FAB', headerColor: '#F07090', order: 5 },
-      { id: 'kol', name: 'KOL & Influencer', icon: '🌟', color: '#7B5FFF', headerColor: '#5A3FD4', order: 6 }
+      { id: 'focus', name: 'Focus Metrics — Weekly Priorities', icon: '🎯', color: '#FF3366', headerColor: '#CC1144', order: 3 },
+      { id: 'marketing', name: 'Marketing — Social & Ads', icon: '📢', color: '#B57BEE', headerColor: '#9A5FD4', order: 4 },
+      { id: 'production', name: 'Production — Content & Video', icon: '🎬', color: '#7FFFCE', headerColor: '#5FDDB0', textColor: '#1A1A2E', order: 5 },
+      { id: 'makibaki', name: 'Maki Baki — Graphic + Menu', icon: '🎨', color: '#FF8FAB', headerColor: '#F07090', order: 6 },
+      { id: 'kol', name: 'KOL & Influencer', icon: '🤝', color: '#7B5FFF', headerColor: '#5A3FD4', order: 7 }
     ],
     metrics: [
-      // Evergreen
+      // Evergreen (2 slots)
       { id: 'ev-adspend', name: 'Total Ad Spend', subtitle: '฿/month', sectionId: 'evergreen', target: '฿395K', owner: 'CoS', order: 1 },
       { id: 'ev-followers', name: 'Total Followers', subtitle: 'All 3 brands', sectionId: 'evergreen', target: '+850/mo', owner: 'CoS', order: 2 },
-      { id: 'ev-kanori-gap', name: 'KANORI Gap', subtitle: 'Onroll vs KANORI followers', sectionId: 'evergreen', target: 'Gap < 2K', owner: 'CoS', order: 3 },
-      // North Star
-      { id: 'ns-tofu-cpm', name: 'TOFU CPM Avg', subtitle: 'Awareness ads across brands', sectionId: 'northstar', target: '<฿15', owner: 'CoS', order: 4 },
-      { id: 'ns-mofu-eng', name: 'MOFU Engagement Rate', subtitle: 'Avg ER across brands', sectionId: 'northstar', target: '> 5%', owner: 'CoS', order: 5 },
-      { id: 'ns-bofu-conv', name: 'BOFU Conv Rate', subtitle: 'DM/Click → Visit', sectionId: 'northstar', target: '> 3%', owner: 'CoS', order: 6 },
+      // North Star (3 slots)
+      { id: 'ns-tofu-cpm', name: 'TOFU CPM Avg', subtitle: 'Awareness ads across brands', sectionId: 'northstar', target: '<฿15', owner: 'CoS', order: 1 },
+      { id: 'ns-mofu-eng', name: 'MOFU Engagement Rate', subtitle: 'Avg ER across brands', sectionId: 'northstar', target: '> 5%', owner: 'CoS', order: 2 },
+      { id: 'ns-bofu-conv', name: 'BOFU Conv Rate', subtitle: 'DM/Click → Visit', sectionId: 'northstar', target: '> 3%', owner: 'CoS', order: 3 },
+      // Focus (5 slots)
+      { id: 'focus-1', name: 'Focus Metric 1', subtitle: 'TBD', sectionId: 'focus', target: 'TBD', owner: 'CoS', order: 1 },
+      { id: 'focus-2', name: 'Focus Metric 2', subtitle: 'TBD', sectionId: 'focus', target: 'TBD', owner: 'CoS', order: 2 },
+      { id: 'focus-3', name: 'Focus Metric 3', subtitle: 'TBD', sectionId: 'focus', target: 'TBD', owner: 'CoS', order: 3 },
+      { id: 'focus-4', name: 'Focus Metric 4', subtitle: 'TBD', sectionId: 'focus', target: 'TBD', owner: 'CoS', order: 4 },
+      { id: 'focus-5', name: 'Focus Metric 5', subtitle: 'TBD', sectionId: 'focus', target: 'TBD', owner: 'CoS', order: 5 },
       // Marketing
-      { id: 'mkt-kinroll-posts', name: 'Kinroll Posts', subtitle: 'Total / month', sectionId: 'marketing', target: '20', owner: 'Bungkee', order: 7 },
-      { id: 'mkt-onroll-posts', name: 'Onroll Posts', subtitle: 'Total / month', sectionId: 'marketing', target: '20', owner: 'Bungkee', order: 8 },
-      { id: 'mkt-kinroll-er', name: 'Kinroll ER', subtitle: '%', sectionId: 'marketing', target: '> 5%', owner: 'Bungkee', order: 9 },
-      { id: 'mkt-onroll-er', name: 'Onroll ER', subtitle: '%', sectionId: 'marketing', target: '> 5%', owner: 'Bungkee', order: 10 },
-      { id: 'mkt-kot-score', name: 'KOT Score', subtitle: 'Quality score', sectionId: 'marketing', target: '> 8', owner: 'Bungkee', order: 11 },
-      { id: 'mkt-error-rate', name: 'Error Rate', subtitle: '% posts with errors', sectionId: 'marketing', target: '< 5%', owner: 'Bungkee', order: 12 },
+      { id: 'mkt-kinroll-posts', name: 'Kinroll Posts', subtitle: 'Total / month', sectionId: 'marketing', target: '20', owner: 'Bungkee', order: 1 },
+      { id: 'mkt-onroll-posts', name: 'Onroll Posts', subtitle: 'Total / month', sectionId: 'marketing', target: '20', owner: 'Bungkee', order: 2 },
+      { id: 'mkt-kinroll-er', name: 'Kinroll ER', subtitle: '%', sectionId: 'marketing', target: '> 5%', owner: 'Bungkee', order: 3 },
+      { id: 'mkt-onroll-er', name: 'Onroll ER', subtitle: '%', sectionId: 'marketing', target: '> 5%', owner: 'Bungkee', order: 4 },
+      { id: 'mkt-kot-score', name: 'KOT Score', subtitle: 'Quality score', sectionId: 'marketing', target: '> 8', owner: 'Bungkee', order: 5 },
+      { id: 'mkt-error-rate', name: 'Error Rate', subtitle: '% posts with errors', sectionId: 'marketing', target: '< 5%', owner: 'Bungkee', order: 6 },
       // Production
-      { id: 'prod-kinroll-reels', name: 'Kinroll Reels', subtitle: 'Video edits / month', sectionId: 'production', target: '15–18', owner: 'Ning', order: 13 },
-      { id: 'prod-onroll-reels', name: 'Onroll Reels', subtitle: 'Video edits / month', sectionId: 'production', target: '20', owner: 'Ning', order: 14 },
-      { id: 'prod-avd', name: 'Avg View Duration (AVD)', subtitle: '% watched', sectionId: 'production', target: '> 50%', owner: 'Ning', order: 15 },
-      { id: 'prod-retention', name: 'Retention Rate', subtitle: '% who watched to end', sectionId: 'production', target: '> 40%', owner: 'Ning', order: 16 },
-      { id: 'prod-revisions', name: 'Revision Rounds', subtitle: 'Avg revisions per asset', sectionId: 'production', target: '≤ 2', owner: 'Ning', order: 17 },
-      { id: 'prod-photos', name: 'Photo Sets', subtitle: 'K:15-18 + O:20 / month', sectionId: 'production', target: '35–38', owner: 'Ning', order: 18 },
+      { id: 'prod-kinroll-reels', name: 'Kinroll Reels', subtitle: 'Video edits / month', sectionId: 'production', target: '15–18', owner: 'Ning', order: 1 },
+      { id: 'prod-onroll-reels', name: 'Onroll Reels', subtitle: 'Video edits / month', sectionId: 'production', target: '20', owner: 'Ning', order: 2 },
+      { id: 'prod-avd', name: 'Avg View Duration (AVD)', subtitle: '% watched', sectionId: 'production', target: '> 50%', owner: 'Ning', order: 3 },
+      { id: 'prod-retention', name: 'Retention Rate', subtitle: '% who watched to end', sectionId: 'production', target: '> 40%', owner: 'Ning', order: 4 },
+      { id: 'prod-revisions', name: 'Revision Rounds', subtitle: 'Avg revisions per asset', sectionId: 'production', target: '≤ 2', owner: 'Ning', order: 5 },
+      { id: 'prod-photos', name: 'Photo Sets', subtitle: 'K:15-18 + O:20 / month', sectionId: 'production', target: '35–38', owner: 'Ning', order: 6 },
       // Maki Baki
-      { id: 'mb-assets', name: 'Maki Baki Assets', subtitle: '4/week target', sectionId: 'makibaki', target: '16', owner: 'Bamm', order: 19 },
-      { id: 'mb-er', name: 'Maki Baki ER', subtitle: '%', sectionId: 'makibaki', target: '> 8%', owner: 'Bamm', order: 20 },
-      { id: 'mb-growth', name: 'Follower Growth', subtitle: 'Net new / month', sectionId: 'makibaki', target: '+300', owner: 'Bamm', order: 21 },
-      { id: 'mb-revisions', name: 'Revision Rounds', subtitle: 'Avg per asset', sectionId: 'makibaki', target: '≤ 1.5', owner: 'Bamm', order: 22 },
+      { id: 'mb-assets', name: 'Maki Baki Assets', subtitle: '4/week target', sectionId: 'makibaki', target: '16', owner: 'Bamm', order: 1 },
+      { id: 'mb-er', name: 'Maki Baki ER', subtitle: '%', sectionId: 'makibaki', target: '> 8%', owner: 'Bamm', order: 2 },
+      { id: 'mb-growth', name: 'Follower Growth', subtitle: 'Net new / month', sectionId: 'makibaki', target: '+300', owner: 'Bamm', order: 3 },
+      { id: 'mb-revisions', name: 'Revision Rounds', subtitle: 'Avg per asset', sectionId: 'makibaki', target: '≤ 1.5', owner: 'Bamm', order: 4 },
       // KOL
-      { id: 'kol-kinroll', name: 'Kinroll KOL Outreach', subtitle: 'Nano 1K–10K', sectionId: 'kol', target: '20+/mo', owner: 'Bungkee', order: 23 },
-      { id: 'kol-onroll', name: 'Onroll KOL Outreach', subtitle: 'Nano 1K–10K', sectionId: 'kol', target: '15+/mo', owner: 'Bungkee', order: 24 },
-      { id: 'kol-makibaki', name: 'Maki Baki KOL Outreach', subtitle: 'Nano 1K–10K', sectionId: 'kol', target: '10+/mo', owner: 'Bungkee', order: 25 },
-      { id: 'kol-response', name: 'KOL Response Rate', subtitle: '% responded / contacted', sectionId: 'kol', target: '> 30%', owner: 'Bungkee', order: 26 },
-      { id: 'kol-confirm', name: 'KOL Confirmation Rate', subtitle: '% confirmed / responded', sectionId: 'kol', target: '> 40%', owner: 'Bungkee', order: 27 },
-      { id: 'kol-post', name: 'KOL Post Rate', subtitle: '% posted / confirmed', sectionId: 'kol', target: '> 70%', owner: 'Bungkee', order: 28 },
-      { id: 'kol-reach', name: 'Total KOL Reach', subtitle: 'All brands / month', sectionId: 'kol', target: '900K+', owner: 'Bungkee', order: 29 }
+      { id: 'kol-kinroll', name: 'Kinroll KOL Outreach', subtitle: 'Nano 1K–10K', sectionId: 'kol', target: '20+/mo', owner: 'Bungkee', order: 1 },
+      { id: 'kol-onroll', name: 'Onroll KOL Outreach', subtitle: 'Nano 1K–10K', sectionId: 'kol', target: '15+/mo', owner: 'Bungkee', order: 2 },
+      { id: 'kol-makibaki', name: 'Maki Baki KOL Outreach', subtitle: 'Nano 1K–10K', sectionId: 'kol', target: '10+/mo', owner: 'Bungkee', order: 3 },
+      { id: 'kol-response', name: 'KOL Response Rate', subtitle: '% responded / contacted', sectionId: 'kol', target: '> 30%', owner: 'Bungkee', order: 4 },
+      { id: 'kol-confirm', name: 'KOL Confirmation Rate', subtitle: '% confirmed / responded', sectionId: 'kol', target: '> 40%', owner: 'Bungkee', order: 5 },
+      { id: 'kol-post', name: 'KOL Post Rate', subtitle: '% posted / confirmed', sectionId: 'kol', target: '> 70%', owner: 'Bungkee', order: 6 },
+      { id: 'kol-reach', name: 'Total KOL Reach', subtitle: 'All brands / month', sectionId: 'kol', target: '900K+', owner: 'Bungkee', order: 7 }
     ],
     users: [
-      { id: 'ceo', name: 'CEO', role: 'ceo' },
-      { id: 'lead-cos', name: 'CoS', role: 'lead' },
-      { id: 'bungkee', name: 'Bungkee', role: 'member' },
-      { id: 'ning', name: 'Ning', role: 'member' },
-      { id: 'bamm', name: 'Bamm', role: 'member' }
+      { id: 'ceo', name: 'CEO (Arm)', role: 'ceo', pin: '1111' },
+      { id: 'lead-cos', name: 'CoS', role: 'lead', pin: '2222' },
+      { id: 'bungkee', name: 'Bungkee', role: 'member', pin: '3333' },
+      { id: 'ning', name: 'Ning', role: 'member', pin: '4444' },
+      { id: 'bamm', name: 'Bamm', role: 'member', pin: '5555' }
     ]
   };
 }

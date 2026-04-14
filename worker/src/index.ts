@@ -20,6 +20,7 @@ interface User {
   id: string;
   name: string;
   role: 'ceo' | 'lead' | 'member';
+  pin: string;
 }
 
 interface JWTPayload {
@@ -39,6 +40,8 @@ interface MetricEntry {
   };
   status: string;
   notes: string;
+  lastEditedBy?: string;
+  lastEditedAt?: string;
 }
 
 interface MonthData {
@@ -59,66 +62,66 @@ export default {
 
     // CORS preflight
     if (request.method === 'OPTIONS') {
-      return corsResponse(env, new Response(null, { status: 204 }));
+      return corsResponse(env, new Response(null, { status: 204 }), request);
     }
 
     try {
       // POST /api/auth/login
       if (path === '/api/auth/login' && request.method === 'POST') {
-        return corsResponse(env, await handleLogin(request, env));
+        return corsResponse(env, await handleLogin(request, env), request);
       }
 
       // GET /api/config
       if (path === '/api/config' && request.method === 'GET') {
-        return corsResponse(env, await handleGetConfig(env));
+        return corsResponse(env, await handleGetConfig(env), request);
       }
 
       // PUT /api/config/metrics - Update/add/delete metrics (Lead only)
       if (path === '/api/config/metrics' && request.method === 'PUT') {
-        return corsResponse(env, await handleUpdateMetrics(request, env));
+        return corsResponse(env, await handleUpdateMetrics(request, env), request);
       }
 
       // DELETE /api/config/metrics/:id - Delete metric (Lead only)
       const deleteMetricMatch = path.match(/^\/api\/config\/metrics\/([a-z-]+)$/);
       if (deleteMetricMatch && request.method === 'DELETE') {
-        return corsResponse(env, await handleDeleteMetric(request, env, deleteMetricMatch[1]));
+        return corsResponse(env, await handleDeleteMetric(request, env, deleteMetricMatch[1]), request);
       }
 
       // PUT /api/config/sections - Update sections (Lead only)
       if (path === '/api/config/sections' && request.method === 'PUT') {
-        return corsResponse(env, await handleUpdateSections(request, env));
+        return corsResponse(env, await handleUpdateSections(request, env), request);
       }
 
       // GET /api/data/:month
       const getDataMatch = path.match(/^\/api\/data\/(\d{4}-\d{2})$/);
       if (getDataMatch && request.method === 'GET') {
-        return corsResponse(env, await handleGetData(request, env, getDataMatch[1]));
+        return corsResponse(env, await handleGetData(request, env, getDataMatch[1]), request);
       }
 
       // PUT /api/data/:month
       const putDataMatch = path.match(/^\/api\/data\/(\d{4}-\d{2})$/);
       if (putDataMatch && request.method === 'PUT') {
-        return corsResponse(env, await handlePutData(request, env, putDataMatch[1]));
+        return corsResponse(env, await handlePutData(request, env, putDataMatch[1]), request);
       }
 
       // POST /api/webhook/weekly-summary
       if (path === '/api/webhook/weekly-summary' && request.method === 'POST') {
-        return corsResponse(env, await handleWeeklySummary(env));
+        return corsResponse(env, await handleWeeklySummary(env), request);
       }
 
       // POST /api/webhook/monday-reminder
       if (path === '/api/webhook/monday-reminder' && request.method === 'POST') {
-        return corsResponse(env, await handleMondayReminder(env));
+        return corsResponse(env, await handleMondayReminder(env), request);
       }
 
       // GET /api/ai/snapshot - Read-only AI snapshot (API Key auth)
       if (path === '/api/ai/snapshot' && request.method === 'GET') {
-        return corsResponse(env, await handleAISnapshot(request, env));
+        return corsResponse(env, await handleAISnapshot(request, env), request);
       }
 
-      return corsResponse(env, json({ error: 'Not found' }, 404));
+      return corsResponse(env, json({ error: 'Not found' }, 404), request);
     } catch (err) {
-      return corsResponse(env, json({ error: 'Internal server error' }, 500));
+      return corsResponse(env, json({ error: 'Internal server error' }, 500), request);
     }
   },
 };
@@ -128,16 +131,16 @@ export default {
 // ============================================================
 
 async function handleLogin(request: Request, env: Env): Promise<Response> {
-  let body: { userId?: string };
+  let body: { pin?: string };
   try {
     body = await request.json();
   } catch {
     return json({ error: 'Invalid JSON body' }, 400);
   }
 
-  const { userId } = body;
-  if (!userId) {
-    return json({ error: 'Missing userId' }, 400);
+  const { pin } = body;
+  if (!pin) {
+    return json({ error: 'Missing PIN' }, 400);
   }
 
   // Read users from KV
@@ -153,10 +156,10 @@ async function handleLogin(request: Request, env: Env): Promise<Response> {
     return json({ error: 'Invalid users data' }, 500);
   }
 
-  // Find user by id
-  const user = users.find((u) => u.id === userId);
+  // Find user by PIN
+  const user = users.find((u) => u.pin === pin);
   if (!user) {
-    return json({ error: 'User not found' }, 401);
+    return json({ error: 'Invalid PIN' }, 401);
   }
 
   // Create JWT with 7-day expiry
@@ -437,8 +440,16 @@ async function handlePutData(request: Request, env: Env, month: string): Promise
   const updatedEntries = { ...existingData.entries };
   const updatedTargets = { ...existingData.targets };
 
+  // Track who edited each entry
+  const editorName = payload.name;
+
   if (role === 'lead') {
     // Lead can save everything (entries + targets)
+    // Add edit tracking to all entries
+    for (const metricId of Object.keys(entries)) {
+      entries[metricId].lastEditedBy = editorName;
+      entries[metricId].lastEditedAt = now;
+    }
     Object.assign(updatedEntries, entries);
     Object.assign(updatedTargets, targets);
   } else {
@@ -462,7 +473,11 @@ async function handlePutData(request: Request, env: Env, month: string): Promise
           const ownerUserId = ownerToUserId[metric.owner];
           if (ownerUserId === userId && entries[metric.id]) {
             // Only allow saving entries (not targets) for owned metrics
-            updatedEntries[metric.id] = entries[metric.id];
+            updatedEntries[metric.id] = {
+              ...entries[metric.id],
+              lastEditedBy: editorName,
+              lastEditedAt: now
+            };
           }
         }
       } catch {
@@ -470,6 +485,9 @@ async function handlePutData(request: Request, env: Env, month: string): Promise
       }
     }
   }
+
+  // For Lead: lastEditedBy was already set in the loop above
+  // For Member: lastEditedBy was already set in the member-specific loop
 
   // Write updated data to KV
   const newData: MonthData = {
@@ -812,9 +830,19 @@ function json(data: unknown, status = 200): Response {
   });
 }
 
-function corsResponse(env: Env, response: Response): Response {
+function corsResponse(env: Env, response: Response, request?: Request): Response {
   const headers = new Headers(response.headers);
-  headers.set('Access-Control-Allow-Origin', env.ALLOWED_ORIGIN || '*');
+  const allowedOrigins = (env.ALLOWED_ORIGIN || '*').split(' ').filter(Boolean);
+  
+  // Get request origin if available
+  const requestOrigin = request?.headers.get('Origin');
+  
+  // Use request origin if it's in the allowed list, otherwise use first allowed
+  const originToUse = requestOrigin && allowedOrigins.includes(requestOrigin)
+    ? requestOrigin
+    : allowedOrigins[0] || '*';
+  
+  headers.set('Access-Control-Allow-Origin', originToUse);
   headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
   headers.set('Access-Control-Allow-Headers', 'Content-Type, Authorization');
   return new Response(response.body, { status: response.status, headers });

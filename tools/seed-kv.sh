@@ -3,7 +3,7 @@
 # Usage: bash tools/seed-kv.sh
 #
 # NOTE: Run this from the project root, not from the worker directory.
-# The --namespace-id flags use the preview namespace ID from wrangler.toml
+# Use --remote flag to seed production KV, otherwise seeds preview (local dev)
 
 set -e
 
@@ -11,21 +11,37 @@ set -e
 NAMESPACE_ID="d413d8f613514d798a6b32932bfce9da"
 PREVIEW_ID="b7415c9843b144d8b31731ce9e9e3cf3"
 
+# Determine which namespace to use and whether to use --remote
+TARGET_NAMESPACE="${1:-preview}"
+REMOTE_FLAG=""
+
+if [ "$TARGET_NAMESPACE" = "prod" ] || [ "$TARGET_NAMESPACE" = "production" ]; then
+  echo "🎯 Seeding PRODUCTION namespace..."
+  SEED_NAMESPACE="$NAMESPACE_ID"
+  REMOTE_FLAG="--remote"
+elif [ "$TARGET_NAMESPACE" = "preview" ]; then
+  echo "🔍 Seeding PREVIEW namespace..."
+  SEED_NAMESPACE="$PREVIEW_ID"
+else
+  echo "Usage: bash tools/seed-kv.sh [preview|prod]"
+  exit 1
+fi
+
 echo "🚀 Seeding CEO Scorecard KV data..."
 
 # --- USERS ---
 echo "📝 Seeding users..."
 cat << 'USERSEOF' > /tmp/ceo_users.json
 [
-  { "id": "ceo", "name": "CEO (Arm)", "role": "ceo" },
-  { "id": "lead-cos", "name": "CoS", "role": "lead" },
-  { "id": "bungkee", "name": "Bungkee", "role": "member" },
-  { "id": "ning", "name": "Ning", "role": "member" },
-  { "id": "bamm", "name": "Bamm", "role": "member" }
+  { "id": "ceo", "name": "CEO (Arm)", "role": "ceo", "pin": "1111" },
+  { "id": "lead-cos", "name": "CoS", "role": "lead", "pin": "2222" },
+  { "id": "bungkee", "name": "Bungkee", "role": "member", "pin": "3333" },
+  { "id": "ning", "name": "Ning", "role": "member", "pin": "4444" },
+  { "id": "bamm", "name": "Bamm", "role": "member", "pin": "5555" }
 ]
 USERSEOF
-wrangler kv key put "users" --namespace-id "$PREVIEW_ID" --path /tmp/ceo_users.json
-echo "   ✅ users key seeded"
+wrangler kv key put "users" --namespace-id "$SEED_NAMESPACE" $REMOTE_FLAG --path /tmp/ceo_users.json
+echo "   ✅ users key seeded (with PINs)"
 
 # --- SECTIONS ---
 echo "📝 Seeding sections..."
@@ -33,25 +49,30 @@ cat << 'SECTEOF' > /tmp/ceo_sections.json
 [
   { "id": "evergreen", "name": "Evergreen Metrics — Financial & Health", "icon": "🌿", "color": "#0066FF", "headerColor": "#0052CC", "textColor": "white", "order": 1 },
   { "id": "northstar", "name": "North Star Metrics — Monthly Priorities", "icon": "⭐", "color": "#FF6B35", "headerColor": "#E05520", "textColor": "white", "order": 2 },
-  { "id": "marketing", "name": "Marketing — Bungkee", "icon": "📢", "color": "#B57BEE", "headerColor": "#9A5FD4", "textColor": "white", "order": 3 },
-  { "id": "production", "name": "Production — Ning", "icon": "🎬", "color": "#7FFFCE", "headerColor": "#5FDDB0", "textColor": "#1A1A2E", "order": 4 },
-  { "id": "makibaki", "name": "Maki Baki — Bamm", "icon": "🎨", "color": "#FF8FAB", "headerColor": "#F07090", "textColor": "white", "order": 5 },
-  { "id": "kol", "name": "KOL & Influencer — Bungkee", "icon": "🤝", "color": "#7B5FFF", "headerColor": "#5A3FD4", "textColor": "white", "order": 6 }
+  { "id": "focus", "name": "Focus Metrics — Weekly Priorities", "icon": "🎯", "color": "#FF3366", "headerColor": "#CC1144", "textColor": "white", "order": 3 },
+  { "id": "marketing", "name": "Marketing — Bungkee", "icon": "📢", "color": "#B57BEE", "headerColor": "#9A5FD4", "textColor": "white", "order": 4 },
+  { "id": "production", "name": "Production — Ning", "icon": "🎬", "color": "#7FFFCE", "headerColor": "#5FDDB0", "textColor": "#1A1A2E", "order": 5 },
+  { "id": "makibaki", "name": "Maki Baki — Bamm", "icon": "🎨", "color": "#FF8FAB", "headerColor": "#F07090", "textColor": "white", "order": 6 },
+  { "id": "kol", "name": "KOL & Influencer — Bungkee", "icon": "🤝", "color": "#7B5FFF", "headerColor": "#5A3FD4", "textColor": "white", "order": 7 }
 ]
 SECTEOF
-wrangler kv key put "config:sections" --namespace-id "$PREVIEW_ID" --path /tmp/ceo_sections.json
-echo "   ✅ config:sections key seeded"
+wrangler kv key put "config:sections" --namespace-id "$SEED_NAMESPACE" $REMOTE_FLAG --path /tmp/ceo_sections.json
+echo "   ✅ config:sections key seeded (7 sections incl. Focus)"
 
-# --- METRICS (29 total) ---
+# --- METRICS (31 total: Evergreen 2, Northstar 3, Focus 5, Marketing 6, Production 6, Maki Baki 4, KOL 7) ---
 echo "📝 Seeding metrics..."
 cat << 'METRICSEOF' > /tmp/ceo_metrics.json
 [
   { "id": "ev-adspend", "name": "Total Ad Spend", "subtitle": "฿/month", "sectionId": "evergreen", "target": "฿395K", "owner": "CoS", "order": 1 },
   { "id": "ev-followers", "name": "Total Followers", "subtitle": "All 3 brands", "sectionId": "evergreen", "target": "+850/mo", "owner": "CoS", "order": 2 },
-  { "id": "ev-kanori-gap", "name": "KANORI Gap", "subtitle": "Onroll vs KANORI followers", "sectionId": "evergreen", "target": "Gap < 2K", "owner": "CoS", "order": 3 },
   { "id": "ns-tofu-cpm", "name": "TOFU CPM Avg", "subtitle": "Awareness ads across brands", "sectionId": "northstar", "target": "<฿15", "owner": "CoS", "order": 1 },
   { "id": "ns-mofu-er", "name": "MOFU Engagement Rate", "subtitle": "Avg ER across brands", "sectionId": "northstar", "target": "> 5%", "owner": "CoS", "order": 2 },
   { "id": "ns-bofu-conv", "name": "BOFU Conv Rate", "subtitle": "DM/Click → Visit", "sectionId": "northstar", "target": "> 3%", "owner": "CoS", "order": 3 },
+  { "id": "focus-1", "name": "Focus Metric 1", "subtitle": "TBD", "sectionId": "focus", "target": "TBD", "owner": "CoS", "order": 1 },
+  { "id": "focus-2", "name": "Focus Metric 2", "subtitle": "TBD", "sectionId": "focus", "target": "TBD", "owner": "CoS", "order": 2 },
+  { "id": "focus-3", "name": "Focus Metric 3", "subtitle": "TBD", "sectionId": "focus", "target": "TBD", "owner": "CoS", "order": 3 },
+  { "id": "focus-4", "name": "Focus Metric 4", "subtitle": "TBD", "sectionId": "focus", "target": "TBD", "owner": "CoS", "order": 4 },
+  { "id": "focus-5", "name": "Focus Metric 5", "subtitle": "TBD", "sectionId": "focus", "target": "TBD", "owner": "CoS", "order": 5 },
   { "id": "mkt-kinroll-posts", "name": "Kinroll Posts", "subtitle": "Total / month", "sectionId": "marketing", "target": "20", "owner": "Bungkee", "order": 1 },
   { "id": "mkt-onroll-posts", "name": "Onroll Posts", "subtitle": "Total / month", "sectionId": "marketing", "target": "20", "owner": "Bungkee", "order": 2 },
   { "id": "mkt-kinroll-er", "name": "Kinroll ER", "subtitle": "%", "sectionId": "marketing", "target": "> 5%", "owner": "Bungkee", "order": 3 },
@@ -77,8 +98,8 @@ cat << 'METRICSEOF' > /tmp/ceo_metrics.json
   { "id": "kol-reach", "name": "Total KOL Reach", "subtitle": "All brands / month", "sectionId": "kol", "target": "900K+", "owner": "Bungkee", "order": 7 }
 ]
 METRICSEOF
-wrangler kv key put "config:metrics" --namespace-id "$PREVIEW_ID" --path /tmp/ceo_metrics.json
-echo "   ✅ config:metrics key seeded (29 metrics)"
+wrangler kv key put "config:metrics" --namespace-id "$SEED_NAMESPACE" $REMOTE_FLAG --path /tmp/ceo_metrics.json
+echo "   ✅ config:metrics key seeded (31 metrics incl. Focus 5)"
 
 # --- Cleanup temp files ---
 rm -f /tmp/ceo_users.json /tmp/ceo_sections.json /tmp/ceo_metrics.json
